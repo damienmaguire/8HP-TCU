@@ -781,7 +781,8 @@ static void TestPark() {
  *  - the motor counts as fast enough at ParkRelRpm less PARK_REL_BAND_RPM;
  *  - the 17 bar comes from the calibration (P_SYSMINPSAUS);
  *  - no release while the output shaft turns at ParkEngNab or more;
- *  - ParkRelTmo: give up, stay in P, retry only after the lever is back in P. */
+ *  - ParkRelTmo (OEM KL_TPSYSCGPSAUS): after 2 s without speed or pressure
+ *    stop asking for them and release anyway; brake / standstill not timed. */
 static void ParkTo(Tcu &t, TcuInputs &in) {
   in.selector = SEL_P;
   in.n_mot = 0;
@@ -882,13 +883,16 @@ static void TestParkRelease() {
     in.n_ab = 0;
   }
 
-  // Timeout: 2 s without the motor, then give up and stay in P.
+  // Timeout: 2 s without the motor, then stop asking for it and the 17 bar
+  // and release anyway (OEM KL_TPSYSCGPSAUS).
   {
+    TcuConfig k = c;
+    k.parkRelHoldMs = 2000;
     Tcu t;
-    t.Configure(c);
+    t.Configure(k);
     t.Ready();
     ParkTo(t, in);
-    in.selector = SEL_D;
+    in.selector = SEL_N;
     in.n_mot = 0;
     for (int i = 0; i < 199; i++)
       t.Tick10ms(in);
@@ -897,36 +901,54 @@ static void TestParkRelease() {
     CHECK(!t.Out().parkRelTmo);
     CHECK_EQ(t.Out().nMotReq, 700);
     CHECK_EQ(t.Out().pSys, pRel);
+    CHECK_EQ(t.Out().pzylI, 0);
     t.Tick10ms(in); // 2000 ms
     CHECK(t.Out().parkRelTmo);
     CHECK(!t.Out().parkWait);
     CHECK_EQ(t.Out().nMotReq, 0); // no more motor request
     CHECK(t.Out().pSys < pRel);    // and no 17 bar floor
     CHECK_EQ(t.Out().mode, TCU_PARK);
-    CHECK_EQ(t.Out().pzylI, 0);
-    // The motor coming up late does not release it: the lever must go
-    // back to P first.
-    in.n_mot = 800;
-    for (int i = 0; i < 100; i++)
+    CHECK(t.Out().pzylI > 0); // PZYL fires: the normal release goes on
+    for (int i = 0; i < 14; i++)
       t.Tick10ms(in);
-    CHECK_EQ(t.Out().mode, TCU_PARK);
-    CHECK(t.Out().parkRelTmo);
-    CHECK_EQ(t.Out().nMotReq, 0);
-    in.selector = SEL_N; // R/N/D changes do not count either
-    for (int i = 0; i < 20; i++)
-      t.Tick10ms(in);
-    CHECK_EQ(t.Out().mode, TCU_PARK);
-    // Back to P clears it; the next try releases normally.
+    CHECK_EQ(t.Out().mode, TCU_NEUTRAL); // after ParkPNDelay, as usual
+    CHECK(t.Out().parkRelTmo);           // still shown after the release
+    CHECK(t.Out().pzylI > 0);
+    CHECK(t.Out().parkMagnet);
+    CHECK_EQ(t.Out().nMotReq, 0); // no ParkRelHold request either
+    CHECK(t.Out().pSys < pRel);
+    // Back to P clears it; the next release asks for speed again.
     in.selector = SEL_P;
-    t.Tick10ms(in);
-    CHECK(!t.Out().parkRelTmo);
-    in.selector = SEL_D;
-    for (int i = 0; i < 16; i++)
+    for (int i = 0; i < 30; i++)
       t.Tick10ms(in);
-    CHECK(t.Out().mode != TCU_PARK);
+    CHECK_EQ(t.Out().mode, TCU_PARK);
+    CHECK(!t.Out().parkRelTmo);
+    in.selector = SEL_N;
+    t.Tick10ms(in);
+    CHECK(t.Out().parkWait);
+    CHECK_EQ(t.Out().nMotReq, 700);
+    CHECK_EQ(t.Out().pSys, pRel);
   }
 
-  // Waiting for the footbrake alone does not run the timer down.
+  // The timed-out release then goes into gear without the 17 bar floor.
+  {
+    Tcu t;
+    t.Configure(c);
+    t.Ready();
+    ParkTo(t, in);
+    in.selector = SEL_D;
+    in.n_mot = 0;
+    int i = 0;
+    while (t.Out().mode != TCU_ENGAGE && i++ < 300)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().mode, TCU_ENGAGE);
+    CHECK(i > 200); // only after the 2 s timeout and the 150 ms P -> N
+    CHECK(t.Out().parkRelTmo);
+    CHECK(t.Out().pSys < pRel);
+  }
+
+  // Brake and standstill waits are not timed: 3 s without the brake, then
+  // the speed / pressure wait still gets its full 2 s.
   {
     TcuConfig k = c;
     k.parkNeedBrake = true;
@@ -936,18 +958,49 @@ static void TestParkRelease() {
     in.n_mot = 0;
     ParkTo(t, in);
     in.selector = SEL_D;
-    in.n_mot = 720;
     in.brake = false;
     for (int i = 0; i < 300; i++)
       t.Tick10ms(in);
     CHECK_EQ(t.Out().mode, TCU_PARK);
     CHECK(t.Out().parkBrakeWait);
+    CHECK(t.Out().parkWait);
     CHECK(!t.Out().parkRelTmo);
+    CHECK_EQ(t.Out().pSys, pRel);
+    in.n_ab = 5; // and 3 s still rolling with the brake on
     in.brake = true;
-    for (int i = 0; i < 16; i++)
+    for (int i = 0; i < 300; i++)
       t.Tick10ms(in);
-    CHECK(t.Out().mode != TCU_PARK);
+    CHECK_EQ(t.Out().mode, TCU_PARK);
+    CHECK(t.Out().parkInhibit);
+    CHECK(!t.Out().parkRelTmo);
+    in.n_ab = 0;
+    for (int i = 0; i < 199; i++)
+      t.Tick10ms(in);
+    CHECK(!t.Out().parkRelTmo);
+    CHECK_EQ(t.Out().pzylI, 0);
+    // Letting go of the brake restarts the 2 s.
     in.brake = false;
+    t.Tick10ms(in);
+    in.brake = true;
+    for (int i = 0; i < 199; i++)
+      t.Tick10ms(in);
+    CHECK(!t.Out().parkRelTmo);
+    t.Tick10ms(in);
+    CHECK(t.Out().parkRelTmo);
+    // With the brake and the motor both there it releases at once.
+    TcuConfig k2 = k;
+    Tcu u;
+    u.Configure(k2);
+    u.Ready();
+    ParkTo(u, in);
+    in.selector = SEL_D;
+    in.n_mot = 720;
+    for (int i = 0; i < 16; i++)
+      u.Tick10ms(in);
+    CHECK(u.Out().mode != TCU_PARK);
+    CHECK(!u.Out().parkRelTmo);
+    in.brake = false;
+    in.n_mot = 0;
   }
 
   // ParkRelTmo = 0: waits for ever, as before.

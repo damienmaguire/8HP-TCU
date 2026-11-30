@@ -135,8 +135,8 @@ struct TcuConfig
    // measured line pressure reaches the calibration's P_SYSMINPSAUS
    // (17 bar); the motor speed is asked for (nMotReq) while waiting and
    // for parkRelHoldMs after the release. parkRelRpm = 0 skips the wait.
-   // If the wait lasts parkRelTmoMs the TCU gives up and stays in P (see
-   // parkRelTmo below).
+   // If the wait lasts parkRelTmoMs the TCU stops asking for the speed and
+   // the 17 bar and releases anyway, as the OEM does (see parkRelTmo).
    int32_t parkRelRpm;    // KL_NMINEMPARKSP_LLS_HAS 700 rpm [C]
    int32_t parkRelHoldMs; // T_NMINEMPAUS_LLS_HAS 2000 ms [C]
    int32_t parkRelTmoMs;  // KL_TPSYSCGPSAUS 2000 ms [C], 0 = wait for ever
@@ -260,8 +260,8 @@ struct TcuOutputs
    bool parkBrakeWait;  // leaving P, waiting for the footbrake
    bool parkInhibit;    // P selected but the car still moves: held in N;
                         // or leaving P with the output shaft turning
-   bool parkRelTmo;     // leaving P gave up (no motor speed or pressure in
-                        // time): stays in P until the lever goes back to P
+   bool parkRelTmo;     // the last release went ahead on timeout (no motor
+                        // speed or pressure in time); cleared back in P
    bool tipAuto;        // Auto with a tip override running
    bool gearInWait;     // gear-in held: no pressure source yet
    bool inertia;        // the running shift is in its inertia phase

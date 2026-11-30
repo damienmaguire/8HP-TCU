@@ -1575,7 +1575,8 @@ static void Ms100Task() {
     ErrorMessage::Post(ERR_INTERLOCK);
   if (shifter.Fault())
     ErrorMessage::Post(ERR_SHIFTER);
-  // Leaving P gave up: the motor never reached ParkRelRpm in ParkRelTmo.
+  // Note only: the park release went ahead on timeout, without the motor
+  // reaching ParkRelRpm (or 17 bar measured) within ParkRelTmo.
   if (o.parkRelTmo)
     ErrorMessage::Post(ERR_PARKREL);
 

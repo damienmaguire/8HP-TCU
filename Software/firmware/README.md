@@ -630,7 +630,7 @@ Classification only; the reactions are the existing limp / hold logic:
 | Speed sensor no signal | no edges while the other shaft turns faster than `DiagSpdNoSig` in a steady gear | as above |
 | Lock-up slip | TCC closed but engine - turbine speed > `TccSlipMax` for `TccSlipMs` | TCC kept open, `ERR_TCCSLIP`, cleared with `FaultClear` |
 | Frozen torque | see Torque input | substitute torque |
-| Park release timeout | leaving P, the motor not at `ParkRelRpm` (less 25 rpm) within `ParkRelTmo` | stays in P, speed request and 17 bar demand dropped, `parkRelTmo` = 1, `ERR_PARKREL`; retried after the lever is back in P |
+| Park release timeout | leaving P with brake and standstill met, the motor not at `ParkRelRpm` (less 25 rpm) within `ParkRelTmo` | as the OEM (`KL_TPSYSCGPSAUS`): speed request and 17 bar demand dropped, the release goes ahead unconfirmed; `parkRelTmo` = 1 until back in P, `ERR_PARKREL` (note only) |
 | CAN timeout per bus | VCU frame on CAN1 (`CanTimeout`), lever on its bus (the lever type's timeout) | hold the gear; `canBus` bit 0 / bit 1 |
 | Firmware / calibration | `CalSigExp` (0 = off) against `CAL_SIG16`, a CRC-16 of the generated tables (`calSig` shows it) | configuration error at boot: nothing driven, `ERR_CALSIG` |
 
@@ -712,10 +712,14 @@ Implemented:
   `P_SYSMINPSAUS` (17 bar; there is no pressure sensor on the board yet).
   The speed request is held `ParkRelHold` (2 s) after the release. If the
   motor does not get there within `ParkRelTmo` (2 s, OEM
-  `KL_TPSYSCGPSAUS`; 0 = wait for ever) the TCU gives up: no more speed
-  request, no 17 bar line demand, it stays in P, `parkRelTmo` = 1 and
-  `ERR_PARKREL` is logged. It only tries again once the lever has been
-  back in P. P -> N `ParkPNDelay` (150 ms);
+  `KL_TPSYSCGPSAUS`; 0 = wait for ever) the TCU does what the OEM does
+  with no working park sensor: it stops asking for the speed and the
+  17 bar (also for `ParkRelHold` and the gear-in that follows) and lets
+  the release go ahead unconfirmed (PZYL, `ParkPNDelay`, magnet as
+  usual). `parkRelTmo` = 1 shows it until the lever is back in P, and
+  `ERR_PARKREL` is logged as a note. Only this wait is timed: the
+  footbrake and standstill checks always apply, and the 2 s only start
+  once they are met. P -> N `ParkPNDelay` (150 ms);
   N -> P 1000 / 500 / 300 / 150 ms at -30 / -15 / 0 / 40 degC (from a
   drive range `KL_TVPSEIN`); with `ParkCtrl = 1` PZYL at `PzylCurrent`
   (550 mA + cold offset up to 190 mA) while released and the park magnet
@@ -899,7 +903,7 @@ retired ids stay free and no id changes its name).
 | Gear | `gear`, `target`, `selGear` (ManualGear / VCU request, else the TCU target; N in P/N, R in R), `opmode`, `zkzu`, `zkab`, `engphase`, `inertia`, `drvMode`, `shiftMd` |
 | Line pressure | `pSys` requested, `pSysMeas` measured (-1: no sensor on the board) |
 | LIN pump | `lpState`, `lpRpm`, `lpCurr`, `lpVolt`, `lpEb0`, `lpEb1`, `lpClass`, `lpBusFlt` |
-| Park | `parkSt` (0 Engaged, 1 Releasing, 2 Released, 3 Engaging, 4 Unheld = INIT / safe), `parkMag` (as driven), `parkWait` (pressure), `parkBrkW` (footbrake), `brake` (as used), `brakePin` (12 V brake input PD1), `parkInh` (P held off, or release held off: still moving), `parkRelTmo` (leaving P gave up after `ParkRelTmo`), `parkHold` (park-lock rule holding PZYL on) |
+| Park | `parkSt` (0 Engaged, 1 Releasing, 2 Released, 3 Engaging, 4 Unheld = INIT / safe), `parkMag` (as driven), `parkWait` (pressure), `parkBrkW` (footbrake), `brake` (as used), `brakePin` (12 V brake input PD1), `parkInh` (P held off, or release held off: still moving), `parkRelTmo` (the last release went ahead on the `ParkRelTmo` timeout), `parkHold` (park-lock rule holding PZYL on) |
 | CAN / supply | `canLoss`, `canAct`, `t15` |
 | Load | `cpuload` (scheduler), `spdLoad` (speed ISR, 0.1 %) |
 | Lever | `lvMove` (raw move / code), `lvPBtn`, `lvState` (P R N D M), `lvCrcErr`, `lvCntErr`, `lvTmo` |
