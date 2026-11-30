@@ -27,8 +27,8 @@
    2. Temporary parameters (id = 0)
    3. Display values
  */
-// Next param id (increase when adding a new parameter!): 273
-// Next value id: 2190. Retired ids are never reused (test_params.cpp).
+// Next param id (increase when adding a new parameter!): 274
+// Next value id: 2191. Retired ids are never reused (test_params.cpp).
 // Retired parameter ids: once used by this firmware, now removed. A saved
 // parameter page may still hold them, so the start-up flash check
 // (flashguard.h) treats them as ours and parm_load() skips them.
@@ -44,7 +44,8 @@
 // settings), 49 DitherAmp, 50 DitherPeriod, 51 DitherShape (the dither is
 // now a fixed table made by the driver chip, valveout.h) and 272
 // GpOutCurrent (OUT1..3 are plain switches now); spot values 2148
-// diagPair and 2159 gpFault.
+// diagPair and 2159 gpFault. 184 ParkRelP: the park release pressure is
+// the calibration's P_SYSMINPSAUS now (one source for the 17 bar).
 #define PARAM_RETIRED_IDS                                                      \
   1, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 40, 42, 53, 54,   \
       69, 70, 102, 106, 107, 137, 138, 139, 140, 141, 142, 155, 156, 157, 158, \
@@ -52,7 +53,7 @@
       199, 200, 201, 202, 203, 230, 231, 232, 233, 234, 235, 236, 237, 238,    \
       239, 240, 241, 242, 108, 110, 111, 115, 117, 118, 181, 215, 216, 218,    \
       219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 249, 250, 262, 263,    \
-      2037, 2110, 2111, 41, 43, 44, 146, 49, 50, 51, 272, 2148, 2159
+      2037, 2110, 2111, 41, 43, 44, 146, 49, 50, 51, 272, 2148, 2159, 184
 // (ids 9, 101, 103-105 and 108 were free slots and are used below; 102,
 // 106 and 107 were used by an unreleased draft and are left free. The V4
 // update dropped 1, 22-27, 34, 35, 40, 42, 53, 54, 69 and 70; they are
@@ -164,8 +165,8 @@
   PARAM_ENTRY(CAT_SHIFT, IlOpenLow, "mA", 0, 200, 60, 104)                     \
   PARAM_ENTRY(CAT_SHIFT, IlOpenHigh, "mA", 500, 1000, 790, 105)                \
   PARAM_ENTRY(CAT_SHIFT, ParkRelRpm, "rpm", 0, 3000, 700, 183)                 \
-  PARAM_ENTRY(CAT_SHIFT, ParkRelP, "mbar", 0, 30000, 17000, 184)               \
   PARAM_ENTRY(CAT_SHIFT, ParkRelHold, "ms", 0, 10000, 2000, 185)               \
+  PARAM_ENTRY(CAT_SHIFT, ParkRelTmo, "ms", 0, 10000, 2000, 273)                \
   PARAM_ENTRY(CAT_SHIFT, ParkPNDelay, "ms", 0, 2000, 150, 186)                 \
   PARAM_ENTRY(CAT_SHIFT, ParkCtrl, ONOFF, 0, 1, 0, 187)                        \
   PARAM_ENTRY(CAT_SHIFT, ParkMagMin, "ms", 0, 1000, 100, 189)                  \
@@ -398,7 +399,8 @@
   VALUE_ENTRY(rCh7, "mOhm", 2186)                                              \
   VALUE_ENTRY(rPOS, "mOhm", 2187)                                              \
   VALUE_ENTRY(rPZYL, "mOhm", 2188)                                             \
-  VALUE_ENTRY(rPHOLD, "mOhm", 2189)
+  VALUE_ENTRY(rPHOLD, "mOhm", 2189)                                            \
+  VALUE_ENTRY(parkRelTmo, ONOFF, 2190)
 
 // Generate the version string. This must be formatted without spaces to meet
 // the format requirements of the "units".

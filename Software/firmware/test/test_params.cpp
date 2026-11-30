@@ -43,8 +43,8 @@ static const Entry entries[] = {PARAM_LIST};
 #undef PARAM_ENTRY
 #undef VALUE_ENTRY
 
-static const int kNextParamId = 273; // keep equal to param_prj.h
-static const int kNextValueId = 2190;
+static const int kNextParamId = 274; // keep equal to param_prj.h
+static const int kNextValueId = 2191;
 
 static const int retired[] = {PARAM_RETIRED_IDS};
 
@@ -82,7 +82,7 @@ static const Frozen frozen[] = {
     {"DntTau", 95}, {"GearChkPct", 96}, {"GearChkMs", 97},
     {"GearChkMinNab", 98}, {"UvLimit", 99}, {"VbatScale", 100},
     {"EngageSyncMs", 101}, {"EngageTqZero", 103}, {"IlOpenLow", 104},
-    {"IlOpenHigh", 105}, {"ParkRelRpm", 183}, {"ParkRelP", 184},
+    {"IlOpenHigh", 105}, {"ParkRelRpm", 183},
     {"ParkRelHold", 185}, {"ParkPNDelay", 186}, {"ParkCtrl", 187},
     {"ParkMagMin", 189}, {"ParkMagMax", 190}, {"GearInMinP", 191},
     {"GearInPumpMs", 192}, {"GearInMotRpm", 193}, {"CanTimeout", 112}, {"CanTxEnable", 113},
@@ -142,7 +142,7 @@ static const Frozen frozen[] = {
     {"DiagSpdOpen", 264},
     {"DiagSpdShort", 265}, {"DiagSpdNoSig", 266},
     {"ParkEngKmh", 267}, {"NabPerKmh", 268}, {"ParkEngNab", 269},
-    {"ParkBrake", 270}, {"BrakeIn", 271},
+    {"ParkBrake", 270}, {"BrakeIn", 271}, {"ParkRelTmo", 273},
     {"tqSrc", 2124}, {"tqUsed", 2125}, {"tqFrozen", 2126},
     {"adaStat", 2127}, {"adaShifts", 2128}, {"adA_c", 2129},
     {"adA_w", 2130}, {"adB_c", 2131}, {"adB_w", 2132},
@@ -165,6 +165,8 @@ static const Frozen frozen[] = {
     {"parkHold", 2179}, {"rA", 2180}, {"rB", 2181}, {"rC", 2182},
     {"rD", 2183}, {"rE", 2184}, {"rSYS", 2185}, {"rCh7", 2186},
     {"rPOS", 2187}, {"rPZYL", 2188}, {"rPHOLD", 2189},
+    // Park release timeout.
+    {"parkRelTmo", 2190},
 };
 
 static const Entry *Find(const char *name) {
@@ -353,6 +355,13 @@ void TestParams() {
   for (int id : v5Retired)
     CHECK(FlashGuard::Retired((uint16_t)id));
   CHECK(!FlashGuard::Retired(45)); // MaxOpenLoad stays (the TLE's own check)
+  // ParkRelP (184) is retired: the 17 bar comes from the calibration now.
+  // ParkRelTmo is new on 273; neither id may be reused or move.
+  CHECK(FlashGuard::Retired(184));
+  CHECK(!Find("ParkRelP"));
+  const Entry *rt = Find("ParkRelTmo");
+  CHECK(rt && !rt->value && rt->id == 273);
+  CHECK(!FlashGuard::Retired(273) && !FlashGuard::Retired(2190));
   // Variant restructure: GearboxType keeps id 9, SolCurveSet is new.
   const Entry *gt = Find("GearboxType");
   CHECK(gt && !gt->value && gt->id == 9);

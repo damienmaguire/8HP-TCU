@@ -316,7 +316,7 @@ static void ConfigureTcu() {
   c.iMax = Param::GetInt(Param::IMaxCoil) * 10;
   c.tempCorrection = Param::GetBool(Param::TempCorr);
   c.parkRelRpm = Param::GetInt(Param::ParkRelRpm);
-  c.parkRelP = Param::GetInt(Param::ParkRelP);
+  c.parkRelTmoMs = Param::GetInt(Param::ParkRelTmo);
   c.parkRelHoldMs = Param::GetInt(Param::ParkRelHold);
   c.pnDelayMs = Param::GetInt(Param::ParkPNDelay);
   c.parkCtrl = Param::GetBool(Param::ParkCtrl);
@@ -1387,6 +1387,7 @@ static void Ms10Task() {
   Param::SetInt(Param::parkInh, o.parkInhibit);
   Param::SetInt(Param::brake, in.brake);
   Param::SetInt(Param::parkBrkW, o.parkBrakeWait);
+  Param::SetInt(Param::parkRelTmo, o.parkRelTmo);
   {
     const VariantCal &v = Cal::Active();
     Param::SetInt(Param::solSetAct, Cal::ActiveSolSet());
@@ -1574,6 +1575,10 @@ static void Ms100Task() {
     ErrorMessage::Post(ERR_INTERLOCK);
   if (shifter.Fault())
     ErrorMessage::Post(ERR_SHIFTER);
+  // Note only: the park release went ahead on timeout, without the motor
+  // reaching ParkRelRpm (or 17 bar measured) within ParkRelTmo.
+  if (o.parkRelTmo)
+    ErrorMessage::Post(ERR_PARKREL);
 
   // Spare inputs and speed sensor levels (for setting SpdAdcLo/Hi).
   Param::SetInt(Param::anaIn, 2 * AnaConv::ToMv(SlowAdc::Get(SlowAdc::ANA)));
