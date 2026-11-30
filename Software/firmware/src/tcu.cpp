@@ -40,7 +40,7 @@ static int32_t Max(int32_t a, int32_t b) { return a > b ? a : b; }
 Tcu::Tcu()
     : cfg(), out(), dntFilt(0), lastNt(0), ndSynFilt(0), lastNdSyn(0),
       tqRamp(0), tqRampStep(0), gearErrMs(0), firstTick(true),
-      fromPark(false), pnMs(0), npMs(0), relMs(-1), tipLeft(0),
+      fromPark(false), pnMs(0), npMs(0), relMs(-1), relWaitMs(0), tipLeft(0),
       fromDrive(false), tccLocked(false) {
   out.mode = TCU_INIT;
   out.gear = GEAR_N;
@@ -76,6 +76,8 @@ void Tcu::ForceSafe(TcuFault f) {
   out.pzylI = 0;
   out.parkMagnet = false;
   out.parkWait = false;
+  out.parkRelTmo = false;
+  relWaitMs = 0;
   out.parkState = PARK_UNHELD;
   out.inertia = false;
   out.gearInWait = false;
@@ -216,12 +218,17 @@ SasInputs Tcu::MakeSasInputs(const TcuInputs &in) {
   return s;
 }
 
-/// Leaving P: true when the motor turns fast enough or the measured line
-/// pressure is high enough to release the park lock.
+/// Leaving P: true when the motor turns fast enough (ParkRelRpm less a
+/// small band, see PARK_REL_BAND_RPM) or the measured line pressure has
+/// reached the calibration's park release pressure (P_SYSMINPSAUS).
 static bool ParkReleaseOk(const TcuConfig &cfg, const TcuInputs &in) {
   if (cfg.parkRelRpm <= 0)
     return true;
-  return in.n_mot >= cfg.parkRelRpm || (in.pMeas >= 0 && in.pMeas >= cfg.parkRelP);
+  int32_t gate = cfg.parkRelRpm - PARK_REL_BAND_RPM;
+  if (gate < 1)
+    gate = 1;
+  int32_t pRel = Cal::Active().global->p_sysminpsaus;
+  return in.n_mot >= gate || (in.pMeas >= 0 && in.pMeas >= pRel);
 }
 
 /* N -> P delay KL_TVPARKSPCGNP [C]: 1000 / 500 / 300 / 150 ms at -30 / -15 /
@@ -248,7 +255,8 @@ void Tcu::ParkOutputs(const TcuInputs &in) {
     relMs += TCU_TICK_MS;
   bool leavingP = out.mode == TCU_PARK && in.selector != SEL_P;
   int32_t req = 0;
-  if (leavingP && cfg.parkRelRpm > 0)
+  // After a release timeout the motor is no longer asked to spin.
+  if (leavingP && cfg.parkRelRpm > 0 && !out.parkRelTmo)
     req = cfg.parkRelRpm; // spin the motor (clutches open) for the release
   if (relMs >= 0 && relMs < cfg.parkRelHoldMs && cfg.parkRelRpm > 0)
     req = Max(req, cfg.parkRelRpm); // and hold it for T_NMINEMPAUS
@@ -443,6 +451,14 @@ void Tcu::Tick10ms(const TcuInputs &in) {
     out.parkBrakeWait = false;
     if (in.selector == SEL_P) {
       pnMs = 0;
+      relWaitMs = 0;
+      out.parkRelTmo = false; // back in P: the next try may start
+      break;
+    }
+    // Gave up on this try (see below): stay in P, no motor request and no
+    // 17 bar floor, until the lever goes back to P.
+    if (out.parkRelTmo) {
+      pnMs = 0;
       break;
     }
     // In plain words: the park pawl is pushed out by oil pressure, so the
@@ -454,10 +470,29 @@ void Tcu::Tick10ms(const TcuInputs &in) {
     // The driver must also hold the footbrake (TIS release conditions:
     // brake pressed and R, D or N selected). Both have to stay true for the
     // whole P -> N delay, so 17 bar must be stable for that long.
-    minLine = cfg.parkRelP;
+    minLine = Cal::Active().global->p_sysminpsaus; // P_SYSMINPSAUS 17 bar
     out.parkWait = !ParkReleaseOk(cfg, in);
     out.parkBrakeWait = cfg.parkNeedBrake && !in.brake;
-    if (out.parkWait || out.parkBrakeWait) {
+    // Release only with the car stopped: the output shaft below ParkEngNab
+    // (the same limit as for going into P).
+    out.parkInhibit = cfg.parkEngNab > 0 && Abs(in.n_ab) >= cfg.parkEngNab;
+    // In plain words: if the motor does not get up to speed (so there is
+    // no oil pressure) within ParkRelTmo, stop asking for it, drop the
+    // 17 bar line demand and stay in P. The OEM gives up on the release
+    // pressure demand after KL_TPSYSCGPSAUS (2 s) [C].
+    if (out.parkWait) {
+      relWaitMs += TCU_TICK_MS;
+      if (cfg.parkRelTmoMs > 0 && relWaitMs >= cfg.parkRelTmoMs) {
+        out.parkRelTmo = true;
+        out.parkWait = false;
+        out.parkBrakeWait = false;
+        out.parkInhibit = false;
+        minLine = 0;
+        pnMs = 0;
+        break;
+      }
+    }
+    if (out.parkWait || out.parkBrakeWait || out.parkInhibit) {
       pnMs = 0;
       break;
     }
@@ -466,6 +501,7 @@ void Tcu::Tick10ms(const TcuInputs &in) {
       pnMs = 0;
       relMs = 0;
       npMs = 0;
+      relWaitMs = 0;
       out.mode = TCU_NEUTRAL;
     }
     break;

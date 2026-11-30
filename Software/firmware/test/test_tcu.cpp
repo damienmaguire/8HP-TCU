@@ -65,8 +65,8 @@ static TcuConfig Cfg() {
   // Ian 11/12 defaults, with the two waits that need the motor or pump
   // turned off (the older tests run with the motor at 0 rpm in N).
   c.parkRelRpm = 0;
-  c.parkRelP = 17000;
   c.parkRelHoldMs = 2000;
+  c.parkRelTmoMs = 0; // the older tests wait for ever
   c.pnDelayMs = 150;
   c.parkCtrl = false;
   c.pzylI = 5500;
@@ -775,6 +775,198 @@ static void TestPark() {
     u.Tick10ms(ui);
   CHECK(u.Out().mode != TCU_PARK);
   CHECK(!u.Out().parkMagnet);
+}
+
+/* Park release additions (Ian's OEM park-release findings):
+ *  - the motor counts as fast enough at ParkRelRpm less PARK_REL_BAND_RPM;
+ *  - the 17 bar comes from the calibration (P_SYSMINPSAUS);
+ *  - no release while the output shaft turns at ParkEngNab or more;
+ *  - ParkRelTmo: give up, stay in P, retry only after the lever is back in P. */
+static void ParkTo(Tcu &t, TcuInputs &in) {
+  in.selector = SEL_P;
+  in.n_mot = 0;
+  for (int i = 0; i < 30; i++)
+    t.Tick10ms(in);
+  CHECK_EQ(t.Out().mode, TCU_PARK);
+}
+
+static void TestParkRelease() {
+  const int32_t pRel = Cal::Active().global->p_sysminpsaus;
+  CHECK_EQ(pRel, 17000);
+  TcuConfig c = Cfg();
+  c.parkRelRpm = 700;
+  c.parkCtrl = true;
+  c.parkEngNab = 5;
+  c.parkRelTmoMs = 2000;
+  TcuInputs in = In();
+  in.temp = 40;
+  in.pMeas = -1;
+
+  // Band: 25 rpm under the request is enough, 26 rpm under is not.
+  {
+    Tcu t;
+    t.Configure(c);
+    t.Ready();
+    ParkTo(t, in);
+    in.selector = SEL_D;
+    in.n_mot = 700 - PARK_REL_BAND_RPM - 1;
+    for (int i = 0; i < 50; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().mode, TCU_PARK);
+    CHECK(t.Out().parkWait);
+    CHECK_EQ(t.Out().pSys, pRel); // the 17 bar floor from the calibration
+    in.n_mot = 700 - PARK_REL_BAND_RPM;
+    for (int i = 0; i < 16; i++)
+      t.Tick10ms(in);
+    CHECK(t.Out().mode != TCU_PARK);
+    CHECK(!t.Out().parkRelTmo);
+  }
+
+  // Measured pressure: just under the calibration value waits, at it releases.
+  {
+    Tcu t;
+    t.Configure(c);
+    t.Ready();
+    ParkTo(t, in);
+    in.selector = SEL_N;
+    in.pMeas = pRel - 100;
+    for (int i = 0; i < 50; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().mode, TCU_PARK);
+    CHECK(t.Out().parkWait);
+    in.pMeas = pRel;
+    for (int i = 0; i < 16; i++)
+      t.Tick10ms(in);
+    CHECK(t.Out().mode != TCU_PARK);
+    in.pMeas = -1;
+  }
+
+  // Standstill: output shaft at ParkEngNab holds P, below it releases.
+  {
+    Tcu t;
+    t.Configure(c);
+    t.Ready();
+    ParkTo(t, in);
+    in.selector = SEL_D;
+    in.n_mot = 720;
+    in.n_ab = 5;
+    for (int i = 0; i < 50; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().mode, TCU_PARK);
+    CHECK(t.Out().parkInhibit);
+    CHECK(!t.Out().parkWait);
+    CHECK_EQ(t.Out().pzylI, 0); // PZYL does not fire while it turns
+    in.n_ab = -5; // either direction
+    for (int i = 0; i < 20; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().mode, TCU_PARK);
+    in.n_ab = 4;
+    for (int i = 0; i < 16; i++)
+      t.Tick10ms(in);
+    CHECK(t.Out().mode != TCU_PARK);
+    CHECK(!t.Out().parkInhibit);
+    in.n_ab = 0;
+    // ParkEngNab = 0 switches the standstill check off.
+    TcuConfig k = c;
+    k.parkEngNab = 0;
+    Tcu u;
+    u.Configure(k);
+    u.Ready();
+    ParkTo(u, in);
+    in.selector = SEL_D;
+    in.n_mot = 720;
+    in.n_ab = 50;
+    for (int i = 0; i < 16; i++)
+      u.Tick10ms(in);
+    CHECK(u.Out().mode != TCU_PARK);
+    in.n_ab = 0;
+  }
+
+  // Timeout: 2 s without the motor, then give up and stay in P.
+  {
+    Tcu t;
+    t.Configure(c);
+    t.Ready();
+    ParkTo(t, in);
+    in.selector = SEL_D;
+    in.n_mot = 0;
+    for (int i = 0; i < 199; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().mode, TCU_PARK);
+    CHECK(t.Out().parkWait);
+    CHECK(!t.Out().parkRelTmo);
+    CHECK_EQ(t.Out().nMotReq, 700);
+    CHECK_EQ(t.Out().pSys, pRel);
+    t.Tick10ms(in); // 2000 ms
+    CHECK(t.Out().parkRelTmo);
+    CHECK(!t.Out().parkWait);
+    CHECK_EQ(t.Out().nMotReq, 0); // no more motor request
+    CHECK(t.Out().pSys < pRel);    // and no 17 bar floor
+    CHECK_EQ(t.Out().mode, TCU_PARK);
+    CHECK_EQ(t.Out().pzylI, 0);
+    // The motor coming up late does not release it: the lever must go
+    // back to P first.
+    in.n_mot = 800;
+    for (int i = 0; i < 100; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().mode, TCU_PARK);
+    CHECK(t.Out().parkRelTmo);
+    CHECK_EQ(t.Out().nMotReq, 0);
+    in.selector = SEL_N; // R/N/D changes do not count either
+    for (int i = 0; i < 20; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().mode, TCU_PARK);
+    // Back to P clears it; the next try releases normally.
+    in.selector = SEL_P;
+    t.Tick10ms(in);
+    CHECK(!t.Out().parkRelTmo);
+    in.selector = SEL_D;
+    for (int i = 0; i < 16; i++)
+      t.Tick10ms(in);
+    CHECK(t.Out().mode != TCU_PARK);
+  }
+
+  // Waiting for the footbrake alone does not run the timer down.
+  {
+    TcuConfig k = c;
+    k.parkNeedBrake = true;
+    Tcu t;
+    t.Configure(k);
+    t.Ready();
+    in.n_mot = 0;
+    ParkTo(t, in);
+    in.selector = SEL_D;
+    in.n_mot = 720;
+    in.brake = false;
+    for (int i = 0; i < 300; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().mode, TCU_PARK);
+    CHECK(t.Out().parkBrakeWait);
+    CHECK(!t.Out().parkRelTmo);
+    in.brake = true;
+    for (int i = 0; i < 16; i++)
+      t.Tick10ms(in);
+    CHECK(t.Out().mode != TCU_PARK);
+    in.brake = false;
+  }
+
+  // ParkRelTmo = 0: waits for ever, as before.
+  {
+    TcuConfig k = c;
+    k.parkRelTmoMs = 0;
+    Tcu t;
+    t.Configure(k);
+    t.Ready();
+    in.n_mot = 0;
+    ParkTo(t, in);
+    in.selector = SEL_D;
+    for (int i = 0; i < 1000; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().mode, TCU_PARK);
+    CHECK(t.Out().parkWait);
+    CHECK(!t.Out().parkRelTmo);
+    CHECK_EQ(t.Out().nMotReq, 700);
+  }
 }
 
 /* Gear-in source (11 Q9d [I]) and the pump fault reactions. */
@@ -1574,6 +1766,7 @@ void TestTcu() {
   TestManualGear();
   TestTipOverride();
   TestPark();
+  TestParkRelease();
   TestParkTis();
   TestFootbrakeSrc();
   TestOnTimeLimit();

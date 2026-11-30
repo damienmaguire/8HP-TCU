@@ -55,6 +55,14 @@ enum TcuMode
 /// It only latches the piston after a release; it is never used to hold
 /// N with no oil pressure (TIS describes that, we do not support it).
 #define PARK_MAG_LIMIT_MS 1000
+/// Leaving P counts the motor as fast enough at ParkRelRpm less this many
+/// rpm. The TCU asks the VCU for exactly ParkRelRpm, so a motor that
+/// settles a few rpm under its target would otherwise keep P in for ever.
+/// Why 25 rpm is safe: on the OEM mechanical pump curve KL_PPUMPE_SYS [C]
+/// (7.2 bar at 250 rpm, 20 bar at 800 rpm) 17 bar is reached at about
+/// 671 rpm, so 700 - 25 = 675 rpm still makes the release pressure.
+/// A control tolerance, not a measured value.
+#define PARK_REL_BAND_RPM 25
 
 enum ParkState
 {
@@ -123,12 +131,15 @@ struct TcuConfig
    bool tempCorrection;   // EDS temperature correction on (same as the EDS layer)
 
    // Park lock (Ian, 330E_LIN_OIL_PUMP.md 11 Q9d / 12.1). Leaving P waits
-   // until the motor turns at parkRelRpm or the measured line pressure is
-   // parkRelP; the motor speed is asked for (nMotReq) while waiting and
+   // until the motor turns at parkRelRpm (less PARK_REL_BAND_RPM) or the
+   // measured line pressure reaches the calibration's P_SYSMINPSAUS
+   // (17 bar); the motor speed is asked for (nMotReq) while waiting and
    // for parkRelHoldMs after the release. parkRelRpm = 0 skips the wait.
+   // If the wait lasts parkRelTmoMs the TCU gives up and stays in P (see
+   // parkRelTmo below).
    int32_t parkRelRpm;    // KL_NMINEMPARKSP_LLS_HAS 700 rpm [C]
-   int32_t parkRelP;      // P_SYSMINPSAUS 17000 mbar [C]
    int32_t parkRelHoldMs; // T_NMINEMPAUS_LLS_HAS 2000 ms [C]
+   int32_t parkRelTmoMs;  // KL_TPSYSCGPSAUS 2000 ms [C], 0 = wait for ever
    int32_t pnDelayMs;     // P -> N state delay, T_VPARKSPPN 150 ms [C]
    bool parkCtrl;         // drive PZYL and the park magnet (off = stub)
    int32_t pzylI;         // PZYL current while released, 0.1 mA (I_EDSPSV
@@ -247,7 +258,10 @@ struct TcuOutputs
    bool parkMagnet;     // park-hold magnet on
    bool parkWait;       // leaving P, waiting for motor speed or pressure
    bool parkBrakeWait;  // leaving P, waiting for the footbrake
-   bool parkInhibit;    // P selected but the car still moves: held in N
+   bool parkInhibit;    // P selected but the car still moves: held in N;
+                        // or leaving P with the output shaft turning
+   bool parkRelTmo;     // leaving P gave up (no motor speed or pressure in
+                        // time): stays in P until the lever goes back to P
    bool tipAuto;        // Auto with a tip override running
    bool gearInWait;     // gear-in held: no pressure source yet
    bool inertia;        // the running shift is in its inertia phase
@@ -345,6 +359,7 @@ private:
    int32_t pnMs;       // ms into the P -> N release
    int32_t npMs;       // ms into the N -> P delay
    int32_t relMs;      // ms since the last park release (-1 = none yet)
+   int32_t relWaitMs;  // ms spent waiting for motor speed / pressure in P
    int32_t tipLeft;    // ms of tip override left (Auto)
    bool fromDrive;     // the N -> P delay started from a drive range
    bool tccLocked;

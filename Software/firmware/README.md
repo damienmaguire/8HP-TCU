@@ -630,6 +630,7 @@ Classification only; the reactions are the existing limp / hold logic:
 | Speed sensor no signal | no edges while the other shaft turns faster than `DiagSpdNoSig` in a steady gear | as above |
 | Lock-up slip | TCC closed but engine - turbine speed > `TccSlipMax` for `TccSlipMs` | TCC kept open, `ERR_TCCSLIP`, cleared with `FaultClear` |
 | Frozen torque | see Torque input | substitute torque |
+| Park release timeout | leaving P, the motor not at `ParkRelRpm` (less 25 rpm) within `ParkRelTmo` | stays in P, speed request and 17 bar demand dropped, `parkRelTmo` = 1, `ERR_PARKREL`; retried after the lever is back in P |
 | CAN timeout per bus | VCU frame on CAN1 (`CanTimeout`), lever on its bus (the lever type's timeout) | hold the gear; `canBus` bit 0 / bit 1 |
 | Firmware / calibration | `CalSigExp` (0 = off) against `CAL_SIG16`, a CRC-16 of the generated tables (`calSig` shows it) | configuration error at boot: nothing driven, `ERR_CALSIG` |
 
@@ -704,9 +705,17 @@ Implemented:
   "Calibration tables"), gear-in last clutch per variant (F11 / v095: C
   for 1st, D for R; 330e: B with the A+C / A+D pre-fill), channel 7 mode
   (`Ch7Mode`; K0 on a row without K0 = open), LIN pump only on the 330e,
-* Park lock sequence (Ian 11 Q9d / 12.1): leaving P waits for the motor
-  at `ParkRelRpm` (700) or a measured 17 bar, asks the VCU for that speed
-  and holds it `ParkRelHold` (2 s) after; P -> N `ParkPNDelay` (150 ms);
+* Park lock sequence (Ian 11 Q9d / 12.1): leaving P asks the VCU for
+  `ParkRelRpm` (700) and waits until the motor is within 25 rpm of it
+  (`PARK_REL_BAND_RPM`: the OEM pump curve `KL_PPUMPE_SYS` reaches 17 bar
+  at about 671 rpm) or a measured line pressure reaches the calibration's
+  `P_SYSMINPSAUS` (17 bar; there is no pressure sensor on the board yet).
+  The speed request is held `ParkRelHold` (2 s) after the release. If the
+  motor does not get there within `ParkRelTmo` (2 s, OEM
+  `KL_TPSYSCGPSAUS`; 0 = wait for ever) the TCU gives up: no more speed
+  request, no 17 bar line demand, it stays in P, `parkRelTmo` = 1 and
+  `ERR_PARKREL` is logged. It only tries again once the lever has been
+  back in P. P -> N `ParkPNDelay` (150 ms);
   N -> P 1000 / 500 / 300 / 150 ms at -30 / -15 / 0 / 40 degC (from a
   drive range `KL_TVPSEIN`); with `ParkCtrl = 1` PZYL at `PzylCurrent`
   (550 mA + cold offset up to 190 mA) while released and the park magnet
@@ -721,7 +730,9 @@ Implemented:
     axle ratio and tyre size). Until then the TCU stays in N (`parkInh`
     = 1) with PZYL still on; only then do PZYL and the magnet go off.
   * **Release** (P -> R / D / N): 17 bar stable for `ParkPNDelay`
-    (150 ms) or the motor at `ParkRelRpm`, **and** the footbrake. The
+    (150 ms) or the motor at `ParkRelRpm` (less 25 rpm), the output shaft
+    below `ParkEngNab` (5 rpm, the same limit as for engaging; `parkInh`
+    = 1 while it waits for that), **and** the footbrake. The
     footbrake comes from `ParkBrake`: 0 = VCU frame byte 6 bit 2
     (default; lost with CAN), 1 = the `BrakeIn` parameter, 2 = bypass
     (bench only), 3 = the 12 V brake switch input on PD1 (for
@@ -814,7 +825,7 @@ parameters to set once the value is known:
 | Engage fill/ramp | `EngageFillEq`, `EngageRamp` | 50 ms, 300 ms | bench |
 | Gearbox type (tables, gear-in last clutch, ch7 default, LIN pump) | `GearboxType` | 0 = 8HP75 330e | Ian QA2, F11 diff |
 | Channel 7 (K0 / TCC) | `Ch7Mode`, `K0Press`, `TccPress`, `TccOnRpm`, `TccOffRpm`, `TccMinGear`, `TccRamp` | variant default (F11 TCC, 330e K0); K0 0 mbar (open); TCC 6000 mbar, 1500 / 1200 rpm, from 2nd, 200 mbar/10 ms (all TBD) | bench |
-| Park release | `ParkRelRpm`, `ParkRelP`, `ParkRelHold`, `ParkPNDelay` | 700 rpm, 17000 mbar, 2000 ms, 150 ms | Ian 11 Q9d [C] |
+| Park release | `ParkRelRpm`, `ParkRelHold`, `ParkRelTmo`, `ParkPNDelay` | 700 rpm, 2000 ms, 2000 ms (0 = off), 150 ms; the 17 bar is the calibration's `P_SYSMINPSAUS` (`ParkRelP` retired) | Ian 11 Q9d, park-release findings (`KL_TPSYSCGPSAUS`) [C] |
 | Park outputs | `ParkCtrl`, `PzylCurrent`, `ParkMagMin`, `ParkMagMax` | off, 550 mA, 100 ms, 1000 ms (max 1000) | Ian 12.1, bench |
 | Park engage limit | `ParkEngKmh`, `NabPerKmh`, `ParkEngNab` | 5 km/h, 25 rpm per km/h [I], 5 rpm | TIS, `N_ABBRTVPSEIN` [C] |
 | Park release footbrake | `ParkBrake`, `BrakeIn` | VcuCan (required), off | TIS; 2 = bench bypass, 3 = 12 V brake input (PD1) |
@@ -888,7 +899,7 @@ retired ids stay free and no id changes its name).
 | Gear | `gear`, `target`, `selGear` (ManualGear / VCU request, else the TCU target; N in P/N, R in R), `opmode`, `zkzu`, `zkab`, `engphase`, `inertia`, `drvMode`, `shiftMd` |
 | Line pressure | `pSys` requested, `pSysMeas` measured (-1: no sensor on the board) |
 | LIN pump | `lpState`, `lpRpm`, `lpCurr`, `lpVolt`, `lpEb0`, `lpEb1`, `lpClass`, `lpBusFlt` |
-| Park | `parkSt` (0 Engaged, 1 Releasing, 2 Released, 3 Engaging, 4 Unheld = INIT / safe), `parkMag` (as driven), `parkWait` (pressure), `parkBrkW` (footbrake), `brake` (as used), `brakePin` (12 V brake input PD1), `parkInh` (P held off: still moving), `parkHold` (park-lock rule holding PZYL on) |
+| Park | `parkSt` (0 Engaged, 1 Releasing, 2 Released, 3 Engaging, 4 Unheld = INIT / safe), `parkMag` (as driven), `parkWait` (pressure), `parkBrkW` (footbrake), `brake` (as used), `brakePin` (12 V brake input PD1), `parkInh` (P held off, or release held off: still moving), `parkRelTmo` (leaving P gave up after `ParkRelTmo`), `parkHold` (park-lock rule holding PZYL on) |
 | CAN / supply | `canLoss`, `canAct`, `t15` |
 | Load | `cpuload` (scheduler), `spdLoad` (speed ISR, 0.1 %) |
 | Lever | `lvMove` (raw move / code), `lvPBtn`, `lvState` (P R N D M), `lvCrcErr`, `lvCntErr`, `lvTmo` |
