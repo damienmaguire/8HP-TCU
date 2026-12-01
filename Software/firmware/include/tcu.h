@@ -107,7 +107,9 @@ struct TcuConfig
    int32_t applyP;        // pressure command for an applied element, mbar
    int32_t lineOffset;    // added to the OEM line pressure, mbar
    int32_t lineMax;       // ceiling on line pressure, mbar
-   int32_t engageMaxNab;  // highest output speed for N->D/R, rpm
+   int32_t engageMaxNab;  // N -> D engages 1st at or below this output
+                          // speed and a higher gear above it (see
+                          // Tcu::GearInGear); R never above it, rpm
    int32_t autoUpRpm;     // Auto: upshift above this input speed
    int32_t autoDownRpm;   // Auto (and Manual protection): downshift if the
                           // input speed falls below this
@@ -264,6 +266,8 @@ struct TcuOutputs
                         // speed or pressure in time); cleared back in P
    bool tipAuto;        // Auto with a tip override running
    bool gearInWait;     // gear-in held: no pressure source yet
+   uint8_t giGear;      // gear chosen for gear-in from N (GEAR_N = none or
+                        // waiting, e.g. R while the car still moves)
    bool inertia;        // the running shift is in its inertia phase
    uint8_t parkState;   // ParkState
    bool tccLocked;      // TCC lock-up commanded closed
@@ -342,6 +346,7 @@ private:
    void StartShift(const TcuInputs &in, int next);
    SasInputs MakeSasInputs(const TcuInputs &in);
    bool GearPlausible(const TcuInputs &in, int gear) const;
+   int GearInGear(const TcuInputs &in, int wantDir) const;
 
    TcuConfig cfg;
    TcuOutputs out;
@@ -362,6 +367,7 @@ private:
    int32_t relWaitMs;  // ms spent waiting for motor speed / pressure in P
    int32_t tipLeft;    // ms of tip override left (Auto)
    bool fromDrive;     // the N -> P delay started from a drive range
+   bool revRoll;       // R was engaged and the car has not stopped since
    bool tccLocked;
    Tcc tccCtl;         // scheduled lock-up control (TccMode = Schedule)
 };

@@ -23,28 +23,78 @@
 
 #define ENG_TICK_MS 10 // ms, Tick period
 
-/* Gear-in roles per variant, from the byte tables Ian read out (QA2
- * answer 1) [C]. Each entry is {last (power-flow), V1, V2} for 1st and R.
- *   330e: power-flow 0x4C214, V1 0x4C21E, V2 0x4C228
- *   F11:  power-flow 0x5BA08, V1 0x5BA12, V2 0x5BA1C
+#define NONE {-1, -1, -1}
+
+/* Gear-in roles per variant, from the byte tables Ian read out [C]. Each
+ * entry is {last (power-flow), V1, V2}, in calEngage order: R, 1..8.
+ *   330e: power-flow 0x4C214, V1 0x4C21E, V2 0x4C228 (all gears, Ian's
+ *         shift-logic reply Q1)
+ *   F11:  power-flow 0x5BA08, V1 0x5BA12, V2 0x5BA1C (only 1st and R read;
+ *         the other rows are unknown, so those gears are not engaged)
  */
-static const int8_t roles[2][2][3] = {
-    // 1st                 R
-    {{CL_B, CL_A, CL_C}, {CL_B, CL_A, CL_D}}, // ENG_VAR_330E
-    {{CL_C, CL_A, CL_B}, {CL_D, CL_A, CL_B}}, // ENG_VAR_F11
+static const int8_t roles[2][9][3] = {
+    // ENG_VAR_330E
+    {{CL_B, CL_A, CL_D},  // R
+     {CL_B, CL_A, CL_C},  // 1
+     {CL_B, CL_A, CL_E},  // 2
+     {CL_E, CL_B, CL_C},  // 3
+     {CL_E, CL_B, CL_D},  // 4
+     {CL_D, CL_B, CL_C},  // 5
+     {CL_D, CL_C, CL_E},  // 6
+     {CL_D, CL_A, CL_C},  // 7
+     {CL_D, CL_A, CL_E}}, // 8
+    // ENG_VAR_F11
+    {{CL_D, CL_A, CL_B},  // R
+     {CL_C, CL_A, CL_B},  // 1
+     NONE, NONE, NONE, NONE, NONE, NONE, NONE},
 };
+
+// Index of a gear in calEngage and the role table: R = 0, 1..8 = gear.
+int Engage::CalIndex(int g) {
+  if (g == GEAR_R)
+    return 0;
+  if (g >= GEAR_1 && g <= GEAR_8)
+    return g;
+  return -1;
+}
 
 // Clutch roles for gear-in into a gear on this gearbox variant.
 static const int8_t *Roles(int g, int variant) {
-  if ((g != GEAR_1 && g != GEAR_R) || variant < 0 || variant > 1)
+  int i = Engage::CalIndex(g);
+  if (i < 0 || variant < 0 || variant > 1 || roles[variant][i][0] < 0)
     return 0;
-  return roles[variant][g == GEAR_1 ? 0 : 1];
+  return roles[variant][i];
 }
 
 // The clutch that closes last on gear-in (it takes the drive).
 int Engage::PowerFlowClutch(int g, int variant) {
   const int8_t *r = Roles(g, variant);
   return r ? r[0] : -1;
+}
+
+// The clutch that fills first on gear-in.
+int Engage::V1Clutch(int g, int variant) {
+  const int8_t *r = Roles(g, variant);
+  return r ? r[1] : -1;
+}
+
+// The clutch that fills second on gear-in.
+int Engage::V2Clutch(int g, int variant) {
+  const int8_t *r = Roles(g, variant);
+  return r ? r[2] : -1;
+}
+
+// A gear can be engaged from N when its roles are known and its closing
+// ramp KL_PGRASYN_n has at least one point above zero (all zero, as for 8th
+// in the 330e calibration, means the OEM never engages it from N).
+bool Engage::Available(int g, int variant) {
+  if (!Roles(g, variant))
+    return false;
+  const CalCurve &c = Cal::Active().engage[CalIndex(g)].pgrasyn;
+  for (int i = 0; i < c.n; i++)
+    if (c.y[i] > 0)
+      return true;
+  return false;
 }
 
 // Idle until a gear-in is started.
@@ -57,14 +107,14 @@ Engage::Engage()
     p[i] = 0;
 }
 
-// Start a gear-in from N into 1st or R; false for another gear.
+// Start a gear-in from N; false for a gear that cannot be engaged.
 bool Engage::Start(int g, const EngageConfig &c) {
   const int8_t *r = Roles(g, c.variant);
-  if (!r)
+  if (!r || !Available(g, c.variant))
     return false;
   cfg = c;
   gear = g;
-  idx = g == GEAR_1 ? 0 : 1;
+  idx = CalIndex(g);
   clPower = r[0];
   clV1 = r[1];
   clV2 = r[2];

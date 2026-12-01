@@ -1169,34 +1169,6 @@ static const int32_t clE_tosfhs_z[] = {30, -10, 10, 10, 30, 0, 5, 5, 30, 0, 10, 
 static const int16_t clE_tosfrs_x[] = {992, 2000, 2496, 4000};
 static const int16_t clE_tosfrs_y[] = {-200, 48, 198, 400};
 static const int32_t clE_tosfrs_z[] = {20, 20, 0, 10, 10, 10, 0, 10, -10, -10, -10, -10, -10, -10, -10, -10};
-// KL_TFV1_1 @0x24cca0  x=sig_n_ab  ([ms])
-static const int16_t ge1_tfv1_x[] = {0, 1000, 2000, 4000};
-static const int32_t ge1_tfv1_y[] = {600, 0, 0, 0};
-// KL_TFCGV2_1 @0x24ccb4  x=sig_c_getr  ([ms])
-static const int16_t ge1_tfcgv2_x[] = {-20, 0, 30, 110};
-static const int32_t ge1_tfcgv2_y[] = {2540, 2300, 1700, 1700};
-// KL_TVKZU_1 @0x24cc68  x=sig_n_ab  ([ms])
-static const int16_t ge1_tvkzu_x[] = {0, 5, 20, 50};
-static const int32_t ge1_tvkzu_y[] = {0, 0, 0, 0};
-// KF_PKZU_1 @0x24cd80  x=n_tkf y=sig_m_t  ([bar])
-static const int16_t ge1_pkzu_x[] = {544, 704, 992, 1504, 2016, 3008, 4000, 5504};
-static const int16_t ge1_pkzu_y[] = {-60, -18, 0, 48, 102, 198, 300, 402, 552, 702};
-static const int32_t ge1_pkzu_z[] = {150, 150, 200, 300, 400, 500, 650, 900, 150, 150, 200, 300, 400, 500, 650, 900, 150, 150, 200, 300, 400, 550, 700, 950, 250, 250, 300, 400, 500, 600, 750, 1000, 300, 300, 300, 400, 500, 650, 800, 1050, 350, 350, 350, 450, 550, 700, 850, 1100, 400, 400, 400, 500, 600, 750, 900, 1150, 500, 500, 500, 600, 700, 850, 1000, 1300, 600, 600, 600, 700, 800, 950, 1100, 1400, 700, 700, 700, 800, 900, 1050, 1200, 1500};
-// KL_PGRASYN_1 @0x24cbdc  x=sig_m_t  ([bar/s])
-static const int16_t ge1_pgrasyn_x[] = {-50, 0, 50, 100, 200, 400};
-static const int32_t ge1_pgrasyn_y[] = {1000, 1000, 1100, 3000, 5000, 15000};
-// KL_PGRASYNV1_1 @0x24cc04  x=sig_m_t  ([bar/s])
-static const int16_t ge1_pgrasynv1_x[] = {-100, 0, 150, 200, 300, 400};
-static const int32_t ge1_pgrasynv1_y[] = {35000, 35000, 35000, 35000, 35000, 100000};
-// KL_PGRASYNV2_1 @0x24cc30  x=sig_m_t  ([bar/s])
-static const int16_t ge1_pgrasynv2_x[] = {-50, 10, 50, 100, 200, 400};
-static const int32_t ge1_pgrasynv2_y[] = {1000, 1000, 8000, 15500, 20000, 29500};
-// KL_TVKZUCGV2_1 @0x24cc7c  x=sig_c_getr  ([ms])
-static const int16_t ge1_tvkzucgv2_x[] = {-20, -10, 10, 60};
-static const int32_t ge1_tvkzucgv2_y[] = {300, 250, 50, 50};
-// KL_PORASYN_1 @0x24cd70  x=NO_INPUT_QUANTITY  ([bar])
-static const int16_t ge1_porasyn_x[] = {700, 950, 1500};
-static const int32_t ge1_porasyn_y[] = {0, 500, 12750};
 // KL_TFV1_R @0x24c860  x=sig_n_ab  ([ms])
 static const int16_t geR_tfv1_x[] = {0, 1000, 2000, 4000};
 static const int32_t geR_tfv1_y[] = {0, 0, 0, 0};
@@ -1225,6 +1197,230 @@ static const int32_t geR_tvkzucgv2_y[] = {500, 250, 50, 50};
 // KL_PORASYN_R @0x24c930  x=NO_INPUT_QUANTITY  ([bar])
 static const int16_t geR_porasyn_x[] = {700, 1080, 1100};
 static const int32_t geR_porasyn_y[] = {0, 500, 12750};
+// KL_TFV1_1 @0x24cca0  x=sig_n_ab  ([ms])
+static const int16_t ge1_tfv1_x[] = {0, 1000, 2000, 4000};
+static const int32_t ge1_tfv1_y[] = {600, 0, 0, 0};
+// KL_TFCGV2_1 @0x24ccb4  x=sig_c_getr  ([ms])
+static const int16_t ge1_tfcgv2_x[] = {-20, 0, 30, 110};
+static const int32_t ge1_tfcgv2_y[] = {2540, 2300, 1700, 1700};
+// KL_TVKZU_1 @0x24cc68  x=sig_n_ab  ([ms])
+static const int16_t ge1_tvkzu_x[] = {0, 5, 20, 50};
+static const int32_t ge1_tvkzu_y[] = {0, 0, 0, 0};
+// KF_PKZU_1 @0x24cd80  x=n_tkf y=sig_m_t  ([bar])
+static const int16_t ge1_pkzu_x[] = {544, 704, 992, 1504, 2016, 3008, 4000, 5504};
+static const int16_t ge1_pkzu_y[] = {-60, -18, 0, 48, 102, 198, 300, 402, 552, 702};
+static const int32_t ge1_pkzu_z[] = {150, 150, 200, 300, 400, 500, 650, 900, 150, 150, 200, 300, 400, 500, 650, 900, 150, 150, 200, 300, 400, 550, 700, 950, 250, 250, 300, 400, 500, 600, 750, 1000, 300, 300, 300, 400, 500, 650, 800, 1050, 350, 350, 350, 450, 550, 700, 850, 1100, 400, 400, 400, 500, 600, 750, 900, 1150, 500, 500, 500, 600, 700, 850, 1000, 1300, 600, 600, 600, 700, 800, 950, 1100, 1400, 700, 700, 700, 800, 900, 1050, 1200, 1500};
+// KL_PGRASYN_1 @0x24cbdc  x=sig_m_t  ([bar/s])
+static const int16_t ge1_pgrasyn_x[] = {-50, 0, 50, 100, 200, 400};
+static const int32_t ge1_pgrasyn_y[] = {1000, 1000, 1100, 3000, 5000, 15000};
+// KL_PGRASYNV1_1 @0x24cc04  x=sig_m_t  ([bar/s])
+static const int16_t ge1_pgrasynv1_x[] = {-100, 0, 150, 200, 300, 400};
+static const int32_t ge1_pgrasynv1_y[] = {35000, 35000, 35000, 35000, 35000, 100000};
+// KL_PGRASYNV2_1 @0x24cc30  x=sig_m_t  ([bar/s])
+static const int16_t ge1_pgrasynv2_x[] = {-50, 10, 50, 100, 200, 400};
+static const int32_t ge1_pgrasynv2_y[] = {1000, 1000, 8000, 15500, 20000, 29500};
+// KL_TVKZUCGV2_1 @0x24cc7c  x=sig_c_getr  ([ms])
+static const int16_t ge1_tvkzucgv2_x[] = {-20, -10, 10, 60};
+static const int32_t ge1_tvkzucgv2_y[] = {300, 250, 50, 50};
+// KL_PORASYN_1 @0x24cd70  x=NO_INPUT_QUANTITY  ([bar])
+static const int16_t ge1_porasyn_x[] = {700, 950, 1500};
+static const int32_t ge1_porasyn_y[] = {0, 500, 12750};
+// KL_TFV1_2 @0x24d0e0  x=sig_n_ab  ([ms])
+static const int16_t ge2_tfv1_x[] = {0, 50, 100, 1000};
+static const int32_t ge2_tfv1_y[] = {0, 0, 200, 200};
+// KL_TFCGV2_2 @0x24d0f4  x=sig_c_getr  ([ms])
+static const int16_t ge2_tfcgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge2_tfcgv2_y[] = {2000, 1800, 1200, 1200};
+// KL_TVKZU_2 @0x24d0a8  x=sig_n_ab  ([ms])
+static const int16_t ge2_tvkzu_x[] = {100, 250, 2000, 4000};
+static const int32_t ge2_tvkzu_y[] = {0, 0, 0, 0};
+// KF_PKZU_2 @0x24d1c0  x=n_tkf y=sig_m_t  ([bar])
+static const int16_t ge2_pkzu_x[] = {544, 704, 992, 1504, 2016, 3008, 4000, 5504};
+static const int16_t ge2_pkzu_y[] = {-60, -18, 0, 48, 102, 198, 300, 402, 552, 702};
+static const int32_t ge2_pkzu_z[] = {200, 200, 250, 350, 350, 400, 500, 750, 200, 200, 250, 300, 300, 350, 450, 700, 200, 250, 300, 400, 450, 500, 600, 850, 250, 300, 350, 450, 500, 550, 700, 950, 300, 350, 400, 500, 550, 650, 800, 1050, 400, 400, 450, 550, 600, 700, 850, 1100, 450, 450, 500, 600, 650, 750, 900, 1150, 500, 500, 550, 650, 700, 800, 1000, 1250, 550, 550, 600, 700, 750, 850, 1050, 1300, 600, 600, 650, 750, 800, 900, 1100, 1350};
+// KL_PGRASYN_2 @0x24d01c  x=sig_m_t  ([bar/s])
+static const int16_t ge2_pgrasyn_x[] = {-50, 0, 50, 100, 200, 400};
+static const int32_t ge2_pgrasyn_y[] = {1200, 1200, 1500, 3500, 10500, 30500};
+// KL_PGRASYNV1_2 @0x24d044  x=sig_m_t  ([bar/s])
+static const int16_t ge2_pgrasynv1_x[] = {-100, 0, 100, 200, 300, 400};
+static const int32_t ge2_pgrasynv1_y[] = {1000, 500, 800, 1500, 50000, 100000};
+// KL_PGRASYNV2_2 @0x24d070  x=sig_m_t  ([bar/s])
+static const int16_t ge2_pgrasynv2_x[] = {-50, 10, 50, 100, 200, 400};
+static const int32_t ge2_pgrasynv2_y[] = {1000, 1000, 8000, 15500, 20000, 29500};
+// KL_TVKZUCGV2_2 @0x24d0bc  x=sig_c_getr  ([ms])
+static const int16_t ge2_tvkzucgv2_x[] = {-20, -10, 10, 60};
+static const int32_t ge2_tvkzucgv2_y[] = {220, 130, 50, 0};
+// KL_PORASYN_2 @0x24d1b0  x=NO_INPUT_QUANTITY  ([bar])
+static const int16_t ge2_porasyn_x[] = {700, 950, 1500};
+static const int32_t ge2_porasyn_y[] = {0, 500, 12750};
+// KL_TFV1_3 @0x24d520  x=sig_n_ab  ([ms])
+static const int16_t ge3_tfv1_x[] = {0, 100, 500, 4000};
+static const int32_t ge3_tfv1_y[] = {0, 0, 200, 200};
+// KL_TFCGV2_3 @0x24d534  x=sig_c_getr  ([ms])
+static const int16_t ge3_tfcgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge3_tfcgv2_y[] = {150, 150, 150, 150};
+// KL_TVKZU_3 @0x24d4e8  x=sig_n_ab  ([ms])
+static const int16_t ge3_tvkzu_x[] = {0, 1000, 2000, 4000};
+static const int32_t ge3_tvkzu_y[] = {200, 200, 200, 200};
+// KF_PKZU_3 @0x24d600  x=n_tkf y=sig_m_t  ([bar])
+static const int16_t ge3_pkzu_x[] = {544, 704, 992, 1504, 2016, 3008, 4000, 5504};
+static const int16_t ge3_pkzu_y[] = {-48, 0, 60, 120, 180, 240, 300, 402, 498, 600};
+static const int32_t ge3_pkzu_z[] = {450, 500, 550, 850, 950, 700, 900, 1350, 500, 500, 500, 850, 950, 700, 900, 1350, 500, 500, 500, 850, 950, 700, 900, 1350, 150, 200, 250, 850, 950, 700, 900, 1350, 200, 250, 350, 900, 1000, 700, 950, 1400, 300, 350, 400, 950, 1050, 750, 1000, 1450, 350, 400, 450, 1000, 1100, 800, 1050, 1500, 450, 500, 550, 1100, 1200, 900, 1150, 1600, 550, 600, 650, 1200, 1250, 1000, 1200, 1650, 650, 700, 700, 1250, 1350, 1100, 1300, 1800};
+// KL_PGRASYN_3 @0x24d45c  x=sig_m_t  ([bar/s])
+static const int16_t ge3_pgrasyn_x[] = {-50, 0, 50, 100, 200, 400};
+static const int32_t ge3_pgrasyn_y[] = {1000, 1000, 4000, 15000, 50000, 100000};
+// KL_PGRASYNV1_3 @0x24d484  x=sig_m_t  ([bar/s])
+static const int16_t ge3_pgrasynv1_x[] = {-100, 0, 100, 200, 300, 400};
+static const int32_t ge3_pgrasynv1_y[] = {1000, 500, 4000, 4000, 4000, 4000};
+// KL_PGRASYNV2_3 @0x24d4b0  x=sig_m_t  ([bar/s])
+static const int16_t ge3_pgrasynv2_x[] = {-100, 40, 100, 200, 300, 400};
+static const int32_t ge3_pgrasynv2_y[] = {2000, 2000, 2500, 20000, 50000, 100000};
+// KL_TVKZUCGV2_3 @0x24d4fc  x=sig_c_getr  ([ms])
+static const int16_t ge3_tvkzucgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge3_tvkzucgv2_y[] = {0, 0, 0, 0};
+// KL_PORASYN_3 @0x24d5f0  x=NO_INPUT_QUANTITY  ([bar])
+static const int16_t ge3_porasyn_x[] = {0, 700, 750};
+static const int32_t ge3_porasyn_y[] = {0, 350, 12750};
+// KL_TFV1_4 @0x24d960  x=sig_n_ab  ([ms])
+static const int16_t ge4_tfv1_x[] = {0, 100, 500, 4000};
+static const int32_t ge4_tfv1_y[] = {0, 0, 200, 200};
+// KL_TFCGV2_4 @0x24d974  x=sig_c_getr  ([ms])
+static const int16_t ge4_tfcgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge4_tfcgv2_y[] = {50, 50, 50, 50};
+// KL_TVKZU_4 @0x24d928  x=sig_n_ab  ([ms])
+static const int16_t ge4_tvkzu_x[] = {0, 1000, 2000, 4000};
+static const int32_t ge4_tvkzu_y[] = {50, 50, 50, 50};
+// KF_PKZU_4 @0x24da40  x=n_tkf y=sig_m_t  ([bar])
+static const int16_t ge4_pkzu_x[] = {544, 704, 992, 1504, 2016, 3008, 4000, 5504};
+static const int16_t ge4_pkzu_y[] = {-60, 0, 60, 120, 180, 240, 300, 402, 498, 600};
+static const int32_t ge4_pkzu_z[] = {660, 660, 660, 660, 750, 850, 1000, 1250, 660, 660, 660, 660, 750, 850, 1000, 1250, 800, 800, 800, 800, 850, 1000, 1200, 1450, 700, 700, 700, 700, 700, 900, 1100, 1300, 1150, 1150, 1150, 1150, 1200, 1400, 1550, 1750, 1600, 1600, 1600, 1600, 1700, 1850, 2000, 2200, 2000, 2000, 2000, 2000, 2100, 2250, 2400, 2600, 2700, 2700, 2700, 2700, 2750, 2850, 3000, 3200, 3200, 3200, 3200, 3200, 3250, 3350, 3500, 3700, 3700, 3700, 3700, 3700, 3750, 3850, 4000, 4200};
+// KL_PGRASYN_4 @0x24d89c  x=sig_m_t  ([bar/s])
+static const int16_t ge4_pgrasyn_x[] = {-100, 0, 100, 200, 300, 400};
+static const int32_t ge4_pgrasyn_y[] = {2000, 2000, 5000, 20000, 50000, 100000};
+// KL_PGRASYNV1_4 @0x24d8c4  x=sig_m_t  ([bar/s])
+static const int16_t ge4_pgrasynv1_x[] = {-100, 0, 100, 200, 300, 400};
+static const int32_t ge4_pgrasynv1_y[] = {1000, 500, 4000, 4000, 4000, 4000};
+// KL_PGRASYNV2_4 @0x24d8f0  x=sig_m_t  ([bar/s])
+static const int16_t ge4_pgrasynv2_x[] = {-100, 40, 100, 200, 300, 400};
+static const int32_t ge4_pgrasynv2_y[] = {1000, 1000, 10000, 20000, 50000, 100000};
+// KL_TVKZUCGV2_4 @0x24d93c  x=sig_c_getr  ([ms])
+static const int16_t ge4_tvkzucgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge4_tvkzucgv2_y[] = {0, 0, 0, 0};
+// KL_PORASYN_4 @0x24da30  x=NO_INPUT_QUANTITY  ([bar])
+static const int16_t ge4_porasyn_x[] = {400, 650, 700};
+static const int32_t ge4_porasyn_y[] = {50, 1500, 12750};
+// KL_TFV1_5 @0x24dda0  x=sig_n_ab  ([ms])
+static const int16_t ge5_tfv1_x[] = {0, 100, 500, 4000};
+static const int32_t ge5_tfv1_y[] = {0, 0, 200, 200};
+// KL_TFCGV2_5 @0x24ddb4  x=sig_c_getr  ([ms])
+static const int16_t ge5_tfcgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge5_tfcgv2_y[] = {50, 50, 50, 50};
+// KL_TVKZU_5 @0x24dd68  x=sig_n_ab  ([ms])
+static const int16_t ge5_tvkzu_x[] = {0, 1000, 2000, 4000};
+static const int32_t ge5_tvkzu_y[] = {50, 50, 50, 50};
+// KF_PKZU_5 @0x24de80  x=n_tkf y=sig_m_t  ([bar])
+static const int16_t ge5_pkzu_x[] = {544, 704, 992, 1504, 2016, 3008, 4000, 5504};
+static const int16_t ge5_pkzu_y[] = {-48, 0, 60, 120, 180, 240, 300, 402, 498, 600};
+static const int32_t ge5_pkzu_z[] = {900, 900, 900, 900, 900, 900, 900, 650, 900, 900, 900, 900, 900, 900, 900, 500, 900, 900, 900, 900, 900, 900, 900, 1050, 650, 650, 700, 750, 800, 900, 1050, 1250, 1200, 1200, 1200, 1250, 1300, 1400, 1550, 1750, 1650, 1650, 1650, 1700, 1750, 1850, 2000, 2200, 2100, 2100, 2100, 2100, 2150, 2250, 2400, 2600, 2700, 2700, 2700, 2700, 2750, 2850, 3000, 3200, 3300, 3300, 3300, 3300, 3250, 3350, 3500, 3700, 3750, 3750, 3750, 3750, 3750, 3850, 4000, 4200};
+// KL_PGRASYN_5 @0x24dcdc  x=sig_m_t  ([bar/s])
+static const int16_t ge5_pgrasyn_x[] = {-50, 0, 50, 100, 200, 400};
+static const int32_t ge5_pgrasyn_y[] = {1000, 1000, 3000, 6500, 10000, 30000};
+// KL_PGRASYNV1_5 @0x24dd04  x=sig_m_t  ([bar/s])
+static const int16_t ge5_pgrasynv1_x[] = {-100, 0, 100, 200, 300, 400};
+static const int32_t ge5_pgrasynv1_y[] = {1000, 500, 4000, 4000, 4000, 4000};
+// KL_PGRASYNV2_5 @0x24dd30  x=sig_m_t  ([bar/s])
+static const int16_t ge5_pgrasynv2_x[] = {-100, 40, 100, 200, 300, 400};
+static const int32_t ge5_pgrasynv2_y[] = {1000, 1000, 10000, 20000, 50000, 100000};
+// KL_TVKZUCGV2_5 @0x24dd7c  x=sig_c_getr  ([ms])
+static const int16_t ge5_tvkzucgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge5_tvkzucgv2_y[] = {0, 0, 0, 0};
+// KL_PORASYN_5 @0x24de70  x=NO_INPUT_QUANTITY  ([bar])
+static const int16_t ge5_porasyn_x[] = {400, 650, 700};
+static const int32_t ge5_porasyn_y[] = {50, 1500, 12750};
+// KL_TFV1_6 @0x24e1e0  x=sig_n_ab  ([ms])
+static const int16_t ge6_tfv1_x[] = {0, 1000, 2000, 4000};
+static const int32_t ge6_tfv1_y[] = {100, 100, 100, 100};
+// KL_TFCGV2_6 @0x24e1f4  x=sig_c_getr  ([ms])
+static const int16_t ge6_tfcgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge6_tfcgv2_y[] = {0, 0, 0, 0};
+// KL_TVKZU_6 @0x24e1a8  x=sig_n_ab  ([ms])
+static const int16_t ge6_tvkzu_x[] = {0, 1000, 2000, 4000};
+static const int32_t ge6_tvkzu_y[] = {30, 30, 30, 30};
+// KF_PKZU_6 @0x24e2c0  x=n_tkf y=sig_m_t  ([bar])
+static const int16_t ge6_pkzu_x[] = {544, 704, 992, 1504, 2016, 3008, 4000, 5504};
+static const int16_t ge6_pkzu_y[] = {-48, 0, 60, 120, 180, 240, 300, 402, 498, 600};
+static const int32_t ge6_pkzu_z[] = {150, 150, 150, 250, 350, 550, 750, 1000, 100, 100, 100, 200, 300, 500, 700, 950, 300, 300, 300, 350, 450, 650, 800, 1050, 600, 600, 600, 650, 750, 950, 1100, 1350, 1150, 1150, 1150, 1150, 1200, 1400, 1550, 1750, 1600, 1600, 1600, 1600, 1700, 1850, 2000, 2200, 2000, 2000, 2000, 2000, 2100, 2250, 2400, 2600, 2700, 2700, 2700, 2700, 2750, 2850, 3000, 3200, 3200, 3200, 3200, 3200, 3250, 3350, 3500, 3700, 3700, 3700, 3700, 3700, 3750, 3850, 4000, 4200};
+// KL_PGRASYN_6 @0x24e11c  x=sig_m_t  ([bar/s])
+static const int16_t ge6_pgrasyn_x[] = {-100, 0, 100, 200, 300, 400};
+static const int32_t ge6_pgrasyn_y[] = {6500, 6500, 6500, 6500, 10000, 30000};
+// KL_PGRASYNV1_6 @0x24e144  x=sig_m_t  ([bar/s])
+static const int16_t ge6_pgrasynv1_x[] = {-100, 40, 100, 200, 300, 400};
+static const int32_t ge6_pgrasynv1_y[] = {5000, 5000, 100000, 100000, 100000, 100000};
+// KL_PGRASYNV2_6 @0x24e170  x=sig_m_t  ([bar/s])
+static const int16_t ge6_pgrasynv2_x[] = {-100, 0, 100, 200, 300, 400};
+static const int32_t ge6_pgrasynv2_y[] = {1000, 1000, 10000, 20000, 50000, 100000};
+// KL_TVKZUCGV2_6 @0x24e1bc  x=sig_c_getr  ([ms])
+static const int16_t ge6_tvkzucgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge6_tvkzucgv2_y[] = {0, 0, 0, 0};
+// KL_PORASYN_6 @0x24e2b0  x=NO_INPUT_QUANTITY  ([bar])
+static const int16_t ge6_porasyn_x[] = {0, 400, 450};
+static const int32_t ge6_porasyn_y[] = {0, 1500, 12750};
+// KL_TFV1_7 @0x24e620  x=sig_n_ab  ([ms])
+static const int16_t ge7_tfv1_x[] = {0, 1000, 2000, 4000};
+static const int32_t ge7_tfv1_y[] = {0, 0, 0, 0};
+// KL_TFCGV2_7 @0x24e634  x=sig_c_getr  ([ms])
+static const int16_t ge7_tfcgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge7_tfcgv2_y[] = {50, 50, 50, 50};
+// KL_TVKZU_7 @0x24e5e8  x=sig_n_ab  ([ms])
+static const int16_t ge7_tvkzu_x[] = {0, 1000, 2000, 4000};
+static const int32_t ge7_tvkzu_y[] = {30, 30, 30, 30};
+// KF_PKZU_7 @0x24e700  x=n_tkf y=sig_m_t  ([bar])
+static const int16_t ge7_pkzu_x[] = {544, 704, 992, 1504, 2016, 3008, 4000, 5504};
+static const int16_t ge7_pkzu_y[] = {-48, 0, 60, 120, 180, 240, 300, 402, 498, 600};
+static const int32_t ge7_pkzu_z[] = {100, 100, 100, 250, 450, 650, 800, 1000, 100, 100, 100, 250, 450, 650, 800, 1000, 300, 300, 300, 400, 550, 750, 900, 1150, 700, 700, 700, 700, 800, 1000, 1150, 1400, 1150, 1150, 1150, 1150, 1200, 1400, 1550, 1750, 1600, 1600, 1600, 1600, 1700, 1850, 2000, 2200, 2000, 2000, 2000, 2000, 2100, 2250, 2400, 2600, 2700, 2700, 2700, 2700, 2750, 2850, 3000, 3200, 3200, 3200, 3200, 3200, 3250, 3350, 3500, 3700, 3700, 3700, 3700, 3700, 3750, 3850, 4000, 4200};
+// KL_PGRASYN_7 @0x24e55c  x=sig_m_t  ([bar/s])
+static const int16_t ge7_pgrasyn_x[] = {-100, 0, 100, 200, 300, 400};
+static const int32_t ge7_pgrasyn_y[] = {6500, 6500, 6500, 6500, 10000, 30000};
+// KL_PGRASYNV1_7 @0x24e584  x=sig_m_t  ([bar/s])
+static const int16_t ge7_pgrasynv1_x[] = {-100, 40, 100, 200, 300, 400};
+static const int32_t ge7_pgrasynv1_y[] = {500, 500, 2000, 4000, 4000, 4000};
+// KL_PGRASYNV2_7 @0x24e5b0  x=sig_m_t  ([bar/s])
+static const int16_t ge7_pgrasynv2_x[] = {-100, 40, 100, 200, 300, 400};
+static const int32_t ge7_pgrasynv2_y[] = {2000, 2000, 10000, 20000, 50000, 100000};
+// KL_TVKZUCGV2_7 @0x24e5fc  x=sig_c_getr  ([ms])
+static const int16_t ge7_tvkzucgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge7_tvkzucgv2_y[] = {0, 0, 0, 0};
+// KL_PORASYN_7 @0x24e6f0  x=NO_INPUT_QUANTITY  ([bar])
+static const int16_t ge7_porasyn_x[] = {0, 400, 450};
+static const int32_t ge7_porasyn_y[] = {0, 1500, 12750};
+// KL_TFV1_8 @0x24ea60  x=sig_n_ab  ([ms])
+static const int16_t ge8_tfv1_x[] = {0, 1000, 2000, 4000};
+static const int32_t ge8_tfv1_y[] = {0, 0, 0, 0};
+// KL_TFCGV2_8 @0x24ea74  x=sig_c_getr  ([ms])
+static const int16_t ge8_tfcgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge8_tfcgv2_y[] = {0, 0, 0, 0};
+// KL_TVKZU_8 @0x24ea28  x=sig_n_ab  ([ms])
+static const int16_t ge8_tvkzu_x[] = {0, 1000, 2000, 4000};
+static const int32_t ge8_tvkzu_y[] = {0, 0, 0, 0};
+// KF_PKZU_8 @0x24eb40  x=n_tkf y=sig_m_t  ([bar])
+static const int16_t ge8_pkzu_x[] = {992, 1728, 2496, 3200, 4000, 4992, 6016, 7008};
+static const int16_t ge8_pkzu_y[] = {-18, 0, 18, 60, 102, 150, 252, 348, 450, 552};
+static const int32_t ge8_pkzu_z[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+// KL_PGRASYN_8 @0x24e99c  x=sig_m_t  ([bar/s])
+static const int16_t ge8_pgrasyn_x[] = {-100, 0, 100, 200, 300, 400};
+static const int32_t ge8_pgrasyn_y[] = {0, 0, 0, 0, 0, 0};
+// KL_PGRASYNV1_8 @0x24e9c4  x=sig_m_t  ([bar/s])
+static const int16_t ge8_pgrasynv1_x[] = {-100, 0, 100, 200, 300, 400};
+static const int32_t ge8_pgrasynv1_y[] = {1000000, 1000000, 1000000, 1000000, 1000000, 1000000};
+// KL_PGRASYNV2_8 @0x24e9f0  x=sig_m_t  ([bar/s])
+static const int16_t ge8_pgrasynv2_x[] = {-100, 0, 100, 200, 300, 400};
+static const int32_t ge8_pgrasynv2_y[] = {0, 0, 0, 0, 0, 0};
+// KL_TVKZUCGV2_8 @0x24ea3c  x=sig_c_getr  ([ms])
+static const int16_t ge8_tvkzucgv2_x[] = {-40, 10, 60, 110};
+static const int32_t ge8_tvkzucgv2_y[] = {0, 0, 0, 0};
+// KL_PORASYN_8 @0x24eb30  x=NO_INPUT_QUANTITY  ([bar])
+static const int16_t ge8_porasyn_x[] = {0, 200, 400};
+static const int32_t ge8_porasyn_y[] = {0, 0, 0};
 // KL_EDSKVA @0x22354c  x=NO_INPUT_QUANTITY  ([mA])
 static const int16_t eds_va_x[] = {0, 10, 500, 1000, 1500, 2500, 4000, 5000, 6000, 7000, 8000, 11500};
 static const int32_t eds_va_y[] = {500, 2406, 2641, 2881, 3119, 3595, 4312, 4797, 5292, 5799, 6322, 8500};
@@ -3021,7 +3217,19 @@ const ClutchFillCal calClutch[5] = {
 }
 };
 
-const EngageCal calEngage[2] = {
+const EngageCal calEngage[9] = {
+{
+   {4, geR_tfv1_x, geR_tfv1_y}, // tfv1
+   {4, geR_tfcgv2_x, geR_tfcgv2_y}, // tfcgv2
+   {4, geR_tvkzu_x, geR_tvkzu_y}, // tvkzu
+   {8, 10, geR_pkzu_x, geR_pkzu_y, geR_pkzu_z}, // pkzu
+   {6, geR_pgrasyn_x, geR_pgrasyn_y}, // pgrasyn
+   {6, geR_pgrasynv1_x, geR_pgrasynv1_y}, // pgrasynv1
+   {6, geR_pgrasynv2_x, geR_pgrasynv2_y}, // pgrasynv2
+   {4, geR_tvkzucgv2_x, geR_tvkzucgv2_y}, // tvkzucgv2
+   200, // t_syn T_SYN_R @0x26e81c
+   {3, geR_porasyn_x, geR_porasyn_y}, // porasyn
+},
 {
    {4, ge1_tfv1_x, ge1_tfv1_y}, // tfv1
    {4, ge1_tfcgv2_x, ge1_tfcgv2_y}, // tfcgv2
@@ -3035,16 +3243,88 @@ const EngageCal calEngage[2] = {
    {3, ge1_porasyn_x, ge1_porasyn_y}, // porasyn
 },
 {
-   {4, geR_tfv1_x, geR_tfv1_y}, // tfv1
-   {4, geR_tfcgv2_x, geR_tfcgv2_y}, // tfcgv2
-   {4, geR_tvkzu_x, geR_tvkzu_y}, // tvkzu
-   {8, 10, geR_pkzu_x, geR_pkzu_y, geR_pkzu_z}, // pkzu
-   {6, geR_pgrasyn_x, geR_pgrasyn_y}, // pgrasyn
-   {6, geR_pgrasynv1_x, geR_pgrasynv1_y}, // pgrasynv1
-   {6, geR_pgrasynv2_x, geR_pgrasynv2_y}, // pgrasynv2
-   {4, geR_tvkzucgv2_x, geR_tvkzucgv2_y}, // tvkzucgv2
-   200, // t_syn T_SYN_R @0x26e81c
-   {3, geR_porasyn_x, geR_porasyn_y}, // porasyn
+   {4, ge2_tfv1_x, ge2_tfv1_y}, // tfv1
+   {4, ge2_tfcgv2_x, ge2_tfcgv2_y}, // tfcgv2
+   {4, ge2_tvkzu_x, ge2_tvkzu_y}, // tvkzu
+   {8, 10, ge2_pkzu_x, ge2_pkzu_y, ge2_pkzu_z}, // pkzu
+   {6, ge2_pgrasyn_x, ge2_pgrasyn_y}, // pgrasyn
+   {6, ge2_pgrasynv1_x, ge2_pgrasynv1_y}, // pgrasynv1
+   {6, ge2_pgrasynv2_x, ge2_pgrasynv2_y}, // pgrasynv2
+   {4, ge2_tvkzucgv2_x, ge2_tvkzucgv2_y}, // tvkzucgv2
+   1000, // t_syn T_SYN_2 @0x26e826
+   {3, ge2_porasyn_x, ge2_porasyn_y}, // porasyn
+},
+{
+   {4, ge3_tfv1_x, ge3_tfv1_y}, // tfv1
+   {4, ge3_tfcgv2_x, ge3_tfcgv2_y}, // tfcgv2
+   {4, ge3_tvkzu_x, ge3_tvkzu_y}, // tvkzu
+   {8, 10, ge3_pkzu_x, ge3_pkzu_y, ge3_pkzu_z}, // pkzu
+   {6, ge3_pgrasyn_x, ge3_pgrasyn_y}, // pgrasyn
+   {6, ge3_pgrasynv1_x, ge3_pgrasynv1_y}, // pgrasynv1
+   {6, ge3_pgrasynv2_x, ge3_pgrasynv2_y}, // pgrasynv2
+   {4, ge3_tvkzucgv2_x, ge3_tvkzucgv2_y}, // tvkzucgv2
+   550, // t_syn T_SYN_3 @0x26e82b
+   {3, ge3_porasyn_x, ge3_porasyn_y}, // porasyn
+},
+{
+   {4, ge4_tfv1_x, ge4_tfv1_y}, // tfv1
+   {4, ge4_tfcgv2_x, ge4_tfcgv2_y}, // tfcgv2
+   {4, ge4_tvkzu_x, ge4_tvkzu_y}, // tvkzu
+   {8, 10, ge4_pkzu_x, ge4_pkzu_y, ge4_pkzu_z}, // pkzu
+   {6, ge4_pgrasyn_x, ge4_pgrasyn_y}, // pgrasyn
+   {6, ge4_pgrasynv1_x, ge4_pgrasynv1_y}, // pgrasynv1
+   {6, ge4_pgrasynv2_x, ge4_pgrasynv2_y}, // pgrasynv2
+   {4, ge4_tvkzucgv2_x, ge4_tvkzucgv2_y}, // tvkzucgv2
+   550, // t_syn T_SYN_4 @0x26e830
+   {3, ge4_porasyn_x, ge4_porasyn_y}, // porasyn
+},
+{
+   {4, ge5_tfv1_x, ge5_tfv1_y}, // tfv1
+   {4, ge5_tfcgv2_x, ge5_tfcgv2_y}, // tfcgv2
+   {4, ge5_tvkzu_x, ge5_tvkzu_y}, // tvkzu
+   {8, 10, ge5_pkzu_x, ge5_pkzu_y, ge5_pkzu_z}, // pkzu
+   {6, ge5_pgrasyn_x, ge5_pgrasyn_y}, // pgrasyn
+   {6, ge5_pgrasynv1_x, ge5_pgrasynv1_y}, // pgrasynv1
+   {6, ge5_pgrasynv2_x, ge5_pgrasynv2_y}, // pgrasynv2
+   {4, ge5_tvkzucgv2_x, ge5_tvkzucgv2_y}, // tvkzucgv2
+   550, // t_syn T_SYN_5 @0x26e835
+   {3, ge5_porasyn_x, ge5_porasyn_y}, // porasyn
+},
+{
+   {4, ge6_tfv1_x, ge6_tfv1_y}, // tfv1
+   {4, ge6_tfcgv2_x, ge6_tfcgv2_y}, // tfcgv2
+   {4, ge6_tvkzu_x, ge6_tvkzu_y}, // tvkzu
+   {8, 10, ge6_pkzu_x, ge6_pkzu_y, ge6_pkzu_z}, // pkzu
+   {6, ge6_pgrasyn_x, ge6_pgrasyn_y}, // pgrasyn
+   {6, ge6_pgrasynv1_x, ge6_pgrasynv1_y}, // pgrasynv1
+   {6, ge6_pgrasynv2_x, ge6_pgrasynv2_y}, // pgrasynv2
+   {4, ge6_tvkzucgv2_x, ge6_tvkzucgv2_y}, // tvkzucgv2
+   200, // t_syn T_SYN_6 @0x26e83a
+   {3, ge6_porasyn_x, ge6_porasyn_y}, // porasyn
+},
+{
+   {4, ge7_tfv1_x, ge7_tfv1_y}, // tfv1
+   {4, ge7_tfcgv2_x, ge7_tfcgv2_y}, // tfcgv2
+   {4, ge7_tvkzu_x, ge7_tvkzu_y}, // tvkzu
+   {8, 10, ge7_pkzu_x, ge7_pkzu_y, ge7_pkzu_z}, // pkzu
+   {6, ge7_pgrasyn_x, ge7_pgrasyn_y}, // pgrasyn
+   {6, ge7_pgrasynv1_x, ge7_pgrasynv1_y}, // pgrasynv1
+   {6, ge7_pgrasynv2_x, ge7_pgrasynv2_y}, // pgrasynv2
+   {4, ge7_tvkzucgv2_x, ge7_tvkzucgv2_y}, // tvkzucgv2
+   200, // t_syn T_SYN_7 @0x26e83f
+   {3, ge7_porasyn_x, ge7_porasyn_y}, // porasyn
+},
+{
+   {4, ge8_tfv1_x, ge8_tfv1_y}, // tfv1
+   {4, ge8_tfcgv2_x, ge8_tfcgv2_y}, // tfcgv2
+   {4, ge8_tvkzu_x, ge8_tvkzu_y}, // tvkzu
+   {8, 10, ge8_pkzu_x, ge8_pkzu_y, ge8_pkzu_z}, // pkzu
+   {6, ge8_pgrasyn_x, ge8_pgrasyn_y}, // pgrasyn
+   {6, ge8_pgrasynv1_x, ge8_pgrasynv1_y}, // pgrasynv1
+   {6, ge8_pgrasynv2_x, ge8_pgrasynv2_y}, // pgrasynv2
+   {4, ge8_tvkzucgv2_x, ge8_tvkzucgv2_y}, // tvkzucgv2
+   0, // t_syn T_SYN_8 @0x26e844
+   {3, ge8_porasyn_x, ge8_porasyn_y}, // porasyn
 }
 };
 
@@ -3648,4 +3928,4 @@ const CalN6 calN6 = {
    {10, n6_i_targetgear_x, n6_i_targetgear_y}, // i_targetgear D_i_TargetGear
 };
 
-// 14808 calibration values from 1067 items.
+// 15634 calibration values from 1137 items.

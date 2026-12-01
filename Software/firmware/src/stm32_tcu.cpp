@@ -29,8 +29,9 @@
  * 2.4 kHz), UART4 (LIN bytes).
  *
  * CAN1 talks to the vehicle/VCU. CAN2 is the ZombieVerter link (PB5 /
- * PB6), on by default (Can2Enable = 1). Nothing is transmitted by
- * default (CanTxEnable = 0, COMM_LOG_ENABLE = false). SDO replies on CAN1 are only
+ * PB6), on by default (Can2Enable = 1). By default the only frames sent
+ * are the two TCU status frames 0x301 / 0x302 on CAN1 (CanTxEnable = 1);
+ * COMM_LOG_ENABLE is false. SDO replies on CAN1 are only
  * sent when a tool asks for them. The LIN pump master (TJA1021) is off by
  * default (LinPumpEnable = 0).
  */
@@ -1050,9 +1051,13 @@ static void Ms10Task() {
       lever.OnFrame(b.id, b.d, b.dlc);
       leverTail = (uint8_t)((leverTail + 1) & 7);
     }
+    // R and P only at or below the gear-in output speed. D (and M) is
+    // taken at any speed: the TCU then engages a gear that suits the
+    // output speed, or waits in N (Tcu::GearInGear).
     bool engageOk = spdOut.Rpm() <= Param::GetInt(Param::EngageMaxRpm) &&
                     tcu.Out().mode != TCU_SAFE;
-    lever.Tick10ms(engageOk);
+    bool driveOk = tcu.Out().mode != TCU_SAFE;
+    lever.Tick10ms(engageOk, driveOk);
     if (!fromParam && lever.Seen()) {
       if (lever.Valid()) {
         in.selector = lever.Selector();
@@ -1388,6 +1393,7 @@ static void Ms10Task() {
   Param::SetInt(Param::brake, in.brake);
   Param::SetInt(Param::parkBrkW, o.parkBrakeWait);
   Param::SetInt(Param::parkRelTmo, o.parkRelTmo);
+  Param::SetInt(Param::giGear, o.giGear);
   {
     const VariantCal &v = Cal::Active();
     Param::SetInt(Param::solSetAct, Cal::ActiveSolSet());

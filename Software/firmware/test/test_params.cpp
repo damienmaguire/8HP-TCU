@@ -43,8 +43,26 @@ static const Entry entries[] = {PARAM_LIST};
 #undef PARAM_ENTRY
 #undef VALUE_ENTRY
 
+// Parameter defaults, for the few that are checked below.
+struct Default {
+  const char *name;
+  double def;
+};
+#define PARAM_ENTRY(cat, name, unit, min, max, def, id) {#name, def},
+#define VALUE_ENTRY(name, unit, id)
+static const Default defaults[] = {PARAM_LIST};
+#undef PARAM_ENTRY
+#undef VALUE_ENTRY
+
+static double DefaultOf(const char *name) {
+  for (const Default &d : defaults)
+    if (strcmp(d.name, name) == 0)
+      return d.def;
+  return -1;
+}
+
 static const int kNextParamId = 274; // keep equal to param_prj.h
-static const int kNextValueId = 2191;
+static const int kNextValueId = 2192;
 
 static const int retired[] = {PARAM_RETIRED_IDS};
 
@@ -166,7 +184,7 @@ static const Frozen frozen[] = {
     {"rD", 2183}, {"rE", 2184}, {"rSYS", 2185}, {"rCh7", 2186},
     {"rPOS", 2187}, {"rPZYL", 2188}, {"rPHOLD", 2189},
     // Park release timeout.
-    {"parkRelTmo", 2190},
+    {"parkRelTmo", 2190}, {"giGear", 2191},
 };
 
 static const Entry *Find(const char *name) {
@@ -287,6 +305,11 @@ static void TestFlashGuard() {
 
 void TestParams() {
   TestFlashGuard();
+  // Damien (t728u): the status frames go out by default, so the torque
+  // intervention (0x301) and the motor speed request (0x302) reach the VCU.
+  CHECK(DefaultOf("CanTxEnable") == 1);
+  // The 0x6C0 status stream stays off.
+  CHECK(DefaultOf("StreamEnable") == 0);
   const int n = sizeof(entries) / sizeof(entries[0]);
   CHECK(n > 100);
   int dupId = 0, dupName = 0;

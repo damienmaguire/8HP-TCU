@@ -41,7 +41,7 @@ Tcu::Tcu()
     : cfg(), out(), dntFilt(0), lastNt(0), ndSynFilt(0), lastNdSyn(0),
       tqRamp(0), tqRampStep(0), gearErrMs(0), firstTick(true),
       fromPark(false), pnMs(0), npMs(0), relMs(-1), relWaitMs(0), tipLeft(0),
-      fromDrive(false), tccLocked(false) {
+      fromDrive(false), revRoll(false), tccLocked(false) {
   out.mode = TCU_INIT;
   out.gear = GEAR_N;
   out.target = GEAR_N;
@@ -81,6 +81,7 @@ void Tcu::ForceSafe(TcuFault f) {
   out.parkState = PARK_UNHELD;
   out.inertia = false;
   out.gearInWait = false;
+  out.giGear = GEAR_N;
   out.tipAuto = false;
   tipLeft = 0;
   tccLocked = false;
@@ -216,6 +217,53 @@ SasInputs Tcu::MakeSasInputs(const TcuInputs &in) {
   }
   out.tSyn = s.tSyn;
   return s;
+}
+
+/* Which gear to engage from N for the lever position; GEAR_N means none
+ * (yet).
+ *
+ * R: only with the car stopped, that is the output shaft below ParkEngNab
+ * (the same standstill limit as for going into P; if ParkEngNab is 0,
+ * EngageMaxRpm). The speed sensors cannot tell which way the car rolls,
+ * and the OEM only engages from N at standstill, so R waits in N until
+ * the car has stopped.
+ *
+ * D: at or below EngageMaxRpm, 1st, as before. Above it the car is
+ * rolling, so pick the gear the Auto rule would be in at this output
+ * speed: the lowest gear whose input speed is at or below AutoUpRpm (Auto
+ * would not shift straight up out of it, and as it is the lowest such gear
+ * the lug rule would not shift down either). Only gears up to TopGear that
+ * the gear-in data covers are used (Engage::Available; 8th never is on
+ * the 330e). If no gear is at or below AutoUpRpm, the highest usable gear
+ * is taken, as long as it keeps the input at or below ManMaxRpm;
+ * otherwise wait in N. After R the car may still be rolling backwards,
+ * which the sensors cannot see, so no gear-in above EngageMaxRpm until the
+ * car has stopped once. */
+int Tcu::GearInGear(const TcuInputs &in, int wantDir) const {
+  int32_t nab = Abs(in.n_ab);
+  if (wantDir == GEAR_R) {
+    bool stopped = cfg.parkEngNab > 0 ? nab < cfg.parkEngNab : true;
+    return stopped && nab <= cfg.engageMaxNab ? GEAR_R : GEAR_N;
+  }
+  if (wantDir != GEAR_1)
+    return GEAR_N;
+  if (nab <= cfg.engageMaxNab)
+    return GEAR_1;
+  if (revRoll || !in.speedsValid)
+    return GEAR_N;
+  int top = cfg.topGear < 1 ? 1 : (cfg.topGear > 8 ? 8 : cfg.topGear);
+  int best = GEAR_N;
+  for (int g = GEAR_1; g <= top; g++) {
+    if (!Engage::Available(g, cfg.engage.variant))
+      continue;
+    int32_t nIn = Gears::SyncSpeed(g, nab);
+    if (nIn > cfg.manMaxRpm)
+      continue; // would over-rev the input
+    best = g;
+    if (nIn <= cfg.autoUpRpm)
+      break; // the gear Auto would stay in
+  }
+  return best;
 }
 
 /// Leaving P: true when the motor turns fast enough (ParkRelRpm less a
@@ -442,6 +490,14 @@ void Tcu::Tick10ms(const TcuInputs &in) {
   int32_t minLine = 0;
   uint8_t allowed = 0;
   out.parkInhibit = false;
+  out.giGear = GEAR_N;
+  // After R the car may roll backwards for a while. Speed sensors give no
+  // direction, so remember that until it has stopped or a forward gear is in.
+  if (out.gear == GEAR_R)
+    revRoll = true;
+  else if ((out.gear >= GEAR_1 && out.gear <= GEAR_8) ||
+           Abs(in.n_ab) < (cfg.parkEngNab > 0 ? cfg.parkEngNab : 1))
+    revRoll = false;
 
   switch (out.mode) {
   case TCU_PARK:
@@ -550,15 +606,23 @@ void Tcu::Tick10ms(const TcuInputs &in) {
     // (PumpFaultAct = Stop) with a pump fault.
     out.gearInWait = !wantN && (!PressureSource(in) ||
                                 (in.pumpFault && cfg.pumpFaultAct == PUMPFAULT_STOP));
-    if (!wantN && in.canOk && in.n_ab <= cfg.engageMaxNab && !out.gearInWait &&
-        engage.Start(wantDir, cfg.engage)) {
-      out.mode = TCU_ENGAGE;
-      out.target = (uint8_t)wantDir;
-      out.tqHold = engage.TorqueHold(); // ask for 0 Nm from the first tick
+    // Pick the gear: 1st or R at standstill, a gear to suit the output
+    // speed when rolling in D (GearInGear).
+    {
+      int gi = wantN ? GEAR_N : GearInGear(in, wantDir);
+      out.giGear = (uint8_t)gi;
+      if (gi != GEAR_N && in.canOk && !out.gearInWait &&
+          engage.Start(gi, cfg.engage)) {
+        out.mode = TCU_ENGAGE;
+        out.target = (uint8_t)gi;
+        out.tqHold = engage.TorqueHold(); // ask for 0 Nm from the first tick
+      }
     }
     break;
   case TCU_ENGAGE:
-    if (wantN || out.target != wantDir) {
+    // N, P or a change of direction stops the gear-in. A rolling gear-in
+    // into 2nd..7th keeps its gear even though the lever says "D" (GEAR_1).
+    if (wantN || (out.target == GEAR_R) != (wantDir == GEAR_R)) {
       engage.Abort();
       fromDrive = in.selector == SEL_P;
       out.mode = TCU_NEUTRAL;
@@ -582,6 +646,7 @@ void Tcu::Tick10ms(const TcuInputs &in) {
     for (int c = 0; c < CL_COUNT; c++)
       out.p[c] = engage.Pressure(c);
     out.tqHold = engage.TorqueHold();
+    out.giGear = out.target;
     allowed = Gears::ClutchMask(out.target) | CLUTCH_BIT(CL_B);
     if (engage.Done()) {
       out.gear = out.target;

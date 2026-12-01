@@ -108,7 +108,7 @@ struct VariantCal
    const ClutchFillCal *clutch; // [5] A..E (Normal)
    const UpShiftCal *up;        // [CAL_NUM_PAIRS]
    const DownShiftCal *down;    // [CAL_NUM_PAIRS]
-   const EngageCal *engage;     // [2] N->1, N->R
+   const EngageCal *engage;     // [9] gear-in from N: R, 1..8 (index = gear, R at 0)
    const CalMap *psys;          // [9] R 1..8
    const GlobalCal *global;
    uint8_t solSet;              // default SolCurveSet

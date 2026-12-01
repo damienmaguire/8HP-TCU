@@ -220,10 +220,13 @@ static void TestEngageAndShift() {
   CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
   CHECK_EQ(t.Out().gear, GEAR_N);
 
-  // No engage above EngageMaxRpm output speed
+  // Above EngageMaxRpm output speed D engages a gear that suits the speed
+  // (not 1st), with the input at or below AutoUpRpm (TestGearInAtSpeed).
   in.selector = SEL_D;
   CHECK(RunTicks(t, in, 10));
-  CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
+  CHECK_EQ(t.Out().mode, TCU_ENGAGE);
+  CHECK(t.Out().target >= GEAR_2 && t.Out().target <= GEAR_7);
+  CHECK(Gears::SyncSpeed(t.Out().target, in.n_ab) <= 4000);
 }
 
 static void TestReverse() {
@@ -625,14 +628,17 @@ static void TestManualGear() {
   for (int i = 0; i < 2000 && !(t.Out().gear == 2 && t.Out().mode == TCU_DRIVE); i++)
     CHECK(RunTicks(t, in, 1));
   CHECK_EQ(t.Out().gear, 2);
-  // Above the output speed limit no gear-in from N
+  // Above the output speed limit gear-in from N picks a gear for the
+  // speed: 2nd puts the input at 3000 rpm, 1st would be 4500 (> AutoUpRpm).
   CHECK(RunTicks(t, in, 1));
   in.selector = SEL_N;
   CHECK(RunTicks(t, in, 5));
   CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
   in.selector = SEL_D;
-  CHECK(RunTicks(t, in, 20));
-  CHECK_EQ(t.Out().mode, TCU_NEUTRAL); // n_ab above EngageMaxRpm
+  CHECK(RunTicks(t, in, 2));
+  CHECK_EQ(t.Out().mode, TCU_ENGAGE);
+  CHECK_EQ(t.Out().target, 2);
+  CHECK_EQ(t.Out().giGear, 2);
   CHECK_EQ(t.Out().fault, TF_NONE);
   CHECK(t.Out().interlock == 0);
 }
@@ -1256,7 +1262,7 @@ static void TestVariants() {
     }
     // Line pressure / gear-in: own F11 tables on the F11 row only.
     if (w.id == CALVAR_F11)
-      CHECK(v.psys == calF11Psys && v.engage == calF11Engage && v.global == &calF11Global);
+      CHECK(v.psys == calF11Psys && v.engage == calF11EngageAll && v.global == &calF11Global);
     else
       CHECK(v.psys == calPsys && v.engage == calEngage && v.global == &calGlobal);
     // K0 guard: K0 asked on a row without one -> open.
@@ -1317,17 +1323,17 @@ static void TestVariants() {
   CHECK_EQ(Cal::Map(Cal::Active().psys[0], -200, 2500), 14650);   // KF_PSYS_R
   CHECK_EQ(Cal::Map(Cal::Active().global->psysn, 2000, 10), 10000);
   CHECK_EQ(Cal::Map(calGlobal.psysn, 2000, 1000), 6000);
-  CHECK_EQ(Cal::Map(Cal::Active().engage[0].pkzu, 704, -18), 400); // KF_PKZU_1
-  CHECK_EQ(Cal::Curve(Cal::Active().engage[0].pgrasyn, -50), 500);
-  CHECK_EQ(Cal::Curve(calEngage[0].pgrasyn, -50), 1000);
+  CHECK_EQ(Cal::Map(Cal::Active().engage[1].pkzu, 704, -18), 400); // KF_PKZU_1
+  CHECK_EQ(Cal::Curve(Cal::Active().engage[1].pgrasyn, -50), 500);
+  CHECK_EQ(Cal::Curve(calEngage[1].pgrasyn, -50), 1000);
   // Stage 4 gear-in timings: T_SYN R/1 = 1000 ms, TFV1 / TVKZUCGV2 = 0,
   // TVKZU 100 ms; TFCGV2 stays 330e [H].
-  CHECK_EQ(Cal::Active().engage[0].t_syn, 1000);
   CHECK_EQ(Cal::Active().engage[1].t_syn, 1000);
-  CHECK_EQ(Cal::Curve(Cal::Active().engage[0].tfv1, 0), 0);
-  CHECK_EQ(Cal::Curve(Cal::Active().engage[1].tvkzucgv2, 20), 0);
-  CHECK_EQ(Cal::Curve(Cal::Active().engage[0].tvkzu, 500), 100);
-  CHECK(SameCurve(Cal::Active().engage[0].tfcgv2, calEngage[0].tfcgv2));
+  CHECK_EQ(Cal::Active().engage[0].t_syn, 1000);
+  CHECK_EQ(Cal::Curve(Cal::Active().engage[1].tfv1, 0), 0);
+  CHECK_EQ(Cal::Curve(Cal::Active().engage[0].tvkzucgv2, 20), 0);
+  CHECK_EQ(Cal::Curve(Cal::Active().engage[1].tvkzu, 500), 100);
+  CHECK(SameCurve(Cal::Active().engage[1].tfcgv2, calEngage[1].tfcgv2));
   const int tsyn[9] = {1000, 1000, 1000, 200, 200, 200, 200, 200, 0}; // R, 1..8
   for (int i = 0; i < 9; i++) {
     CHECK_EQ(calF11EngageAll[i].t_syn, tsyn[i]);
@@ -1335,8 +1341,6 @@ static void TestVariants() {
   }
   CHECK_EQ(Cal::Curve(calF11EngageAll[2].tfv1, 1000), 200); // 2nd [C]
   CHECK_EQ(Cal::Curve(calF11EngageAll[8].tvkzu, 0), 0);
-  CHECK(calF11Engage[1].pkzu.z == calF11EngageAll[0].pkzu.z); // N->R = R
-  CHECK(calF11Engage[0].pkzu.z == calF11EngageAll[1].pkzu.z); // N->1 = 1st
   CHECK_EQ(Cal::Map(calF11EngageAll[8].pkzu, 992, -18), 0);    // KF_PKZU_8 [C]
   // Stage 4 globals; P_SYSMINPSAUS and I_EDSPOSV / PSV stay 330e.
   CHECK_EQ(Cal::Active().global->p_sysmin_d, 7000);
@@ -1813,6 +1817,156 @@ static void TestParkState() {
   CHECK(!t.Out().inertia);
 }
 
+/// Select D (or R) in N and run the gear-in to the end with the input held
+/// at the target gear's sync speed and the motor torque at 0, as the VCU
+/// would during a rolling gear-in. Returns the gear engaged (GEAR_N if none).
+static int GearInTo(Tcu &t, TcuInputs &in, uint8_t sel, int limit = 1000) {
+  in.selector = sel;
+  in.m_t = 0;
+  for (int i = 0; i < limit; i++) {
+    if (t.Out().mode == TCU_ENGAGE)
+      in.n_t = Gears::SyncSpeed(t.Out().target, in.n_ab);
+    if (!RunTicks(t, in, 1))
+      return GEAR_N;
+    if (t.Out().mode == TCU_DRIVE)
+      return t.Out().gear;
+  }
+  return GEAR_N;
+}
+
+/// Back to N and settled there.
+static void ToNeutral(Tcu &t, TcuInputs &in) {
+  in.selector = SEL_N;
+  CHECK(RunTicks(t, in, 5));
+  CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
+}
+
+/* Gear-in from N while moving (Damien t728u): at or below EngageMaxRpm D
+ * engages 1st; above it the lowest gear that keeps the input at or below
+ * AutoUpRpm, never 8th (no OEM gear-in data), within TopGear and
+ * ManMaxRpm. R only at standstill (below ParkEngNab), and no gear-in at
+ * speed straight after R (the car could be rolling backwards). */
+static void TestGearInAtSpeed() {
+  Cal::Select(CALVAR_330E);
+  TcuConfig c = Cfg();
+  c.parkEngNab = 5;
+  Tcu t;
+  t.Configure(c);
+  TcuInputs in = In();
+  t.Ready();
+  t.Tick10ms(in);
+
+  // At or below EngageMaxRpm (300 rpm output): 1st, as before.
+  in.n_ab = 300;
+  CHECK_EQ(GearInTo(t, in, SEL_D), GEAR_1);
+  ToNeutral(t, in);
+
+  // 4th puts the input at 3500 rpm; 3rd would be 4421 (> AutoUpRpm 4000)
+  // and 2nd 6599 (> ManMaxRpm 6000). Spot value giGear shows the choice.
+  in.n_ab = NabFor(4, 3500);
+  in.selector = SEL_D;
+  CHECK(RunTicks(t, in, 1));
+  CHECK_EQ(t.Out().mode, TCU_ENGAGE);
+  CHECK_EQ(t.Out().giGear, 4);
+  // The gear-in uses 4th's own order: B and D fill first, E closes last.
+  CHECK(t.Out().p[CL_B] > 0);
+  CHECK_EQ(t.Out().p[CL_E], 0);
+  CHECK_EQ(GearInTo(t, in, SEL_D), 4);
+  CHECK_EQ(t.Out().fault, TF_NONE);
+  CHECK(RunTicks(t, in, 1));
+  CHECK_EQ(t.Out().giGear, GEAR_N); // only shown while choosing / engaging
+  ToNeutral(t, in);
+
+  // Very fast: 8th has no gear-in data, so 7th (input 5000 rpm, above
+  // AutoUpRpm but inside ManMaxRpm). Auto / VCU then take it from there.
+  in.n_ab = NabFor(7, 5000);
+  CHECK_EQ(GearInTo(t, in, SEL_D), 7);
+  ToNeutral(t, in);
+  // Faster still: even 7th would over-rev (6500 > ManMaxRpm), so wait in N.
+  in.n_ab = NabFor(7, 6500);
+  in.selector = SEL_D;
+  CHECK(RunTicks(t, in, 20));
+  CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
+  CHECK_EQ(t.Out().giGear, GEAR_N);
+  ToNeutral(t, in);
+
+  // TopGear caps the choice: with TopGear 3 the 4th case takes 3rd (4421
+  // rpm, inside ManMaxRpm).
+  TcuConfig c3 = c;
+  c3.topGear = 3;
+  t.Configure(c3);
+  in.n_ab = NabFor(4, 3500);
+  CHECK_EQ(GearInTo(t, in, SEL_D), 3);
+  ToNeutral(t, in);
+  t.Configure(c);
+
+  // No speed sensors: no gear-in above EngageMaxRpm.
+  in.speedsValid = false;
+  in.n_ab = NabFor(4, 3500);
+  in.selector = SEL_D;
+  CHECK(RunTicks(t, in, 20));
+  CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
+  in.speedsValid = true;
+  ToNeutral(t, in);
+
+  // R refused while the output still turns, even below EngageMaxRpm
+  // (safety: the sensors cannot tell the direction).
+  in.n_ab = 100;
+  in.selector = SEL_R;
+  CHECK(RunTicks(t, in, 50));
+  CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
+  CHECK_EQ(t.Out().giGear, GEAR_N);
+  in.n_ab = 5; // at ParkEngNab: still turning
+  CHECK(RunTicks(t, in, 20));
+  CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
+  in.n_ab = 4; // stopped: R engages
+  CHECK_EQ(GearInTo(t, in, SEL_R), GEAR_R);
+
+  // Reversing at speed, then N and D: the car is still rolling backwards,
+  // which the sensors cannot see, so D waits in N until it has stopped
+  // once, then 1st as usual.
+  in.n_ab = 600;
+  in.n_t = Gears::SyncSpeed(GEAR_R, 600);
+  CHECK(RunTicks(t, in, 5));
+  ToNeutral(t, in);
+  in.selector = SEL_D;
+  CHECK(RunTicks(t, in, 50));
+  CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
+  in.n_ab = 0;
+  CHECK_EQ(GearInTo(t, in, SEL_D), GEAR_1);
+  ToNeutral(t, in);
+  in.n_ab = NabFor(2, 3000); // forward again after the stop: 2nd
+  CHECK_EQ(GearInTo(t, in, SEL_D), 2);
+  ToNeutral(t, in);
+
+  // ParkEngNab 0: R falls back to the old EngageMaxRpm limit.
+  TcuConfig c0 = c;
+  c0.parkEngNab = 0;
+  t.Configure(c0);
+  in.n_ab = 100;
+  CHECK_EQ(GearInTo(t, in, SEL_R), GEAR_R);
+  ToNeutral(t, in);
+  in.n_ab = 0;
+  CHECK(RunTicks(t, in, 5));
+
+  // F11 roles are only known for 1st and R: at speed only 1st, and only
+  // while it keeps the input inside ManMaxRpm.
+  TcuConfig cf = c;
+  cf.engage.variant = ENG_VAR_F11;
+  Tcu f;
+  f.Configure(cf);
+  TcuInputs fi = In();
+  f.Ready();
+  f.Tick10ms(fi);
+  fi.n_ab = NabFor(2, 3000); // 1st: 4500 rpm
+  CHECK_EQ(GearInTo(f, fi, SEL_D), GEAR_1);
+  ToNeutral(f, fi);
+  fi.n_ab = NabFor(2, 4500); // 1st: 6750 rpm, too fast
+  fi.selector = SEL_D;
+  CHECK(RunTicks(f, fi, 20));
+  CHECK_EQ(f.Out().mode, TCU_NEUTRAL);
+}
+
 void TestTcu() {
   TestDriveMode();
   TestParkState();
@@ -1831,6 +1985,7 @@ void TestTcu() {
   TestAuto();
   TestEngageAndShift();
   TestReverse();
+  TestGearInAtSpeed();
   TestFaults();
   TestNoTorqueIntervention();
   TestEngageNoTorqueHold();

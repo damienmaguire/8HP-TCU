@@ -93,8 +93,11 @@ public:
    int RxIds(uint32_t ids[2]) const;
    /// One received frame. Returns true if it was this lever's and valid.
    bool OnFrame(uint32_t id, const uint8_t *d, uint8_t dlc);
-   /// Every 10 ms. engageOk: a change into R / D / P / M may be taken.
-   void Tick10ms(bool engageOk);
+   /// Every 10 ms. engageOk: a change into R or P may be taken; driveOk: a
+   /// change into D or M may be taken.
+   void Tick10ms(bool engageOk, bool driveOk);
+   /// Same gate for every position.
+   void Tick10ms(bool engageOk) { Tick10ms(engageOk, engageOk); }
    /// Every 10 ms: frames to send now (the lever keeps its own rate).
    int Tx10ms(const LeverTxIn &in, CanFrame out[LEVER_MAX_TX]);
 
@@ -114,7 +117,7 @@ public:
    uint8_t KnobLock() const { return knobLock; }
 
 private:
-   void Request(uint8_t want, bool engageOk);
+   void Request(uint8_t want, bool engageOk, bool driveOk);
 
    LeverConfig cfg;
    GwsLever gws;

@@ -31,7 +31,7 @@
  * remaining scalars are the 330e Q030 ones (FALLBACK, see cal_f11.cpp).
  * Program 0 = Normal; programs 1 (SP) and 2 (SPORT) [I] are the Sport
  * and Track tables. */
-#define F11_TABLES calClutch, calF11Up[0], calF11Down[0], calF11Engage, calF11Psys, \
+#define F11_TABLES calClutch, calF11Up[0], calF11Down[0], calF11EngageAll, calF11Psys, \
                    &calF11Global
 #define F11_MODES {0, calF11Up[1], calF11Up[2]}, {0, calF11Down[1], calF11Down[2]}, \
                   {0, calClutchSport, calClutchSport}

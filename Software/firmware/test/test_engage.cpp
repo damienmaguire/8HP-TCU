@@ -18,6 +18,7 @@
  */
 #include "engage.h"
 #include "cal_330e.h"
+#include "calset.h"
 #include "gears.h"
 #include "test.h"
 
@@ -94,11 +95,62 @@ void TestEngage() {
   CHECK_EQ(Engage::PowerFlowClutch(GEAR_R, ENG_VAR_330E), CL_B);
   CHECK_EQ(Engage::PowerFlowClutch(GEAR_1, ENG_VAR_F11), CL_C);
   CHECK_EQ(Engage::PowerFlowClutch(GEAR_R, ENG_VAR_F11), CL_D);
-  CHECK_EQ(Engage::PowerFlowClutch(GEAR_2, ENG_VAR_330E), -1);
+  CHECK_EQ(Engage::PowerFlowClutch(GEAR_2, ENG_VAR_F11), -1); // not read
   CHECK_EQ(Engage::PowerFlowClutch(GEAR_1, 7), -1);
+  CHECK_EQ(Engage::PowerFlowClutch(GEAR_N, ENG_VAR_330E), -1);
+  Cal::Select(CALVAR_330E);
   Engage e;
-  CHECK(!e.Start(GEAR_2, Cfg(ENG_VAR_330E)));
+  CHECK(!e.Start(GEAR_2, Cfg(ENG_VAR_F11)));
   CHECK(!e.Start(GEAR_1, Cfg(9)));
+  CHECK(!e.Start(GEAR_N, Cfg(ENG_VAR_330E)));
+
+  // 330e gear-in order from N, {last, V1, V2} (table 0x4C214 / 0x4C21E /
+  // 0x4C228, Ian's shift-logic reply Q1): R BAD, 1 BAC, 2 BAE, 3 EBC,
+  // 4 EBD, 5 DBC, 6 DCE, 7 DAC, 8 DAE. Every row is the gear's own three
+  // clutches.
+  struct { int g; int last, v1, v2; } order330[] = {
+      {GEAR_R, CL_B, CL_A, CL_D}, {GEAR_1, CL_B, CL_A, CL_C},
+      {GEAR_2, CL_B, CL_A, CL_E}, {GEAR_3, CL_E, CL_B, CL_C},
+      {GEAR_4, CL_E, CL_B, CL_D}, {GEAR_5, CL_D, CL_B, CL_C},
+      {GEAR_6, CL_D, CL_C, CL_E}, {GEAR_7, CL_D, CL_A, CL_C},
+      {GEAR_8, CL_D, CL_A, CL_E}};
+  for (auto &o : order330) {
+    CHECK_EQ(Engage::PowerFlowClutch(o.g, ENG_VAR_330E), o.last);
+    CHECK_EQ(Engage::V1Clutch(o.g, ENG_VAR_330E), o.v1);
+    CHECK_EQ(Engage::V2Clutch(o.g, ENG_VAR_330E), o.v2);
+    CHECK_EQ(CLUTCH_BIT(o.last) | CLUTCH_BIT(o.v1) | CLUTCH_BIT(o.v2),
+             Gears::ClutchMask(o.g));
+  }
+  CHECK_EQ(Engage::CalIndex(GEAR_R), 0);
+  CHECK_EQ(Engage::CalIndex(GEAR_1), 1);
+  CHECK_EQ(Engage::CalIndex(GEAR_8), 8);
+  CHECK_EQ(Engage::CalIndex(GEAR_N), -1);
+  // 330e: every gear but 8th can be engaged from N; KL_PGRASYN_8 is all
+  // zero in the OEM calibration (no gear-in into 8th).
+  for (int g = GEAR_1; g <= GEAR_7; g++)
+    CHECK(Engage::Available(g, ENG_VAR_330E));
+  CHECK(Engage::Available(GEAR_R, ENG_VAR_330E));
+  CHECK(!Engage::Available(GEAR_8, ENG_VAR_330E));
+  CHECK(!e.Start(GEAR_8, Cfg(ENG_VAR_330E)));
+  // F11: only 1st and R are known.
+  CHECK(Engage::Available(GEAR_1, ENG_VAR_F11));
+  CHECK(Engage::Available(GEAR_R, ENG_VAR_F11));
+  for (int g = GEAR_2; g <= GEAR_8; g++)
+    CHECK(!Engage::Available(g, ENG_VAR_F11));
+  // The cal tables follow the same order: R at 0, then 1..8 (KL_TFV1_2 is
+  // 200 ms at 2000 rpm output, KL_TFV1_1 600 ms at standstill).
+  CHECK_EQ(Cal::Curve(calEngage[2].tfv1, 2000), 200);
+  CHECK_EQ(Cal::Curve(calEngage[1].tfv1, 0), 600);
+  CHECK_EQ(Cal::Curve(calEngage[0].tvkzucgv2, -20), 500); // KL_TVKZUCGV2_R
+
+  // Rolling gear-in into 2nd..7th: the input already at the gear's sync
+  // speed and torque held near 0, so it closes and clamps all three.
+  for (int g = GEAR_2; g <= GEAR_7; g++) {
+    EngageInputs roll = {0, Gears::SyncSpeed(g, 1000), 1000, 40, true, true};
+    EngResult r = RunEngage(g, ENG_VAR_330E, roll);
+    CHECK(r.done);
+    CHECK(r.sawFast);
+  }
 
   // 330e: A+C (1st) and A+D (R) are the pre-filled pair.
   EngageInputs still = {0, 0, 0, 40, true, true}; // standstill, torque 0
@@ -122,7 +174,7 @@ void TestEngage() {
       // OEM: T_SYN_n in sync, then KL_PORASYN_n to PMAX (1500 ms on N->1,
       // 1100 ms on N->R). Its last step to PMAX is steep (OEM data), so the
       // rate is not checked here.
-      const EngageCal &ec = calEngage[g];
+      const EngageCal &ec = calEngage[Engage::CalIndex(gear)];
       // (at standstill the T_SYN_n dwell may already be over when the
       // close phase begins, so only the ramp length is certain)
       CHECK_EQ(ec.t_syn, 200);
@@ -156,7 +208,7 @@ void TestEngage() {
   for (auto &rc : roleCase) {
     Engage r;
     CHECK(r.Start(rc.g, Cfg(rc.v)));
-    int32_t tv2 = Cal::Curve(calEngage[rc.g == GEAR_1 ? 0 : 1].tvkzucgv2, 40);
+    int32_t tv2 = Cal::Curve(calEngage[Engage::CalIndex(rc.g)].tvkzucgv2, 40);
     CHECK_EQ(tv2, 50);
     r.Tick(still);
     CHECK(r.Pressure(rc.v1) > 0);

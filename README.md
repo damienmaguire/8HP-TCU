@@ -49,6 +49,8 @@ Written so far, still untested on the hardware:
 - Gear levers, in the table above. For the BMW GWS, the TCU can send the lever display message `0x3FD`. That sending stays off until you enable it.
 - Park lock. The outputs stay off until you enable them, and the wiring still needs a check on the bench.
 - LIN oil pump, for the 330e only. Off until you enable it.
+- Gear-in from N while the car is moving. Above a walking pace the TCU picks a gear that suits the road speed instead of 1st. R is only engaged at a standstill. On the 8HP install the motor only turns forwards (the inverter's forward direction line is tied to 12 V), so reverse comes from the gearbox's R gear alone.
+- Torque reduction over CAN. The TCU sends its two status frames, `0x301` and `0x302`, by default (`CanTxEnable = 1`). `0x301` asks the VCU to cut or hold the motor torque during shifts and gear-in, and `0x302` carries the motor speed request used to leave P. Set `CanTxEnable = 0` to send nothing.
 
 What each part does, the settings, and what is still open: [Software/firmware/README.md](Software/firmware/README.md).
 

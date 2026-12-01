@@ -398,9 +398,67 @@ static void TestPkp() {
   CHECK_EQ(l.State(), GWS_N);
 }
 
+/* Rolling (engageOk false, driveOk true): R and P are refused, D is taken
+ * so the TCU can engage a gear that suits the output speed. */
+static void TestDriveGate() {
+  GwsLever g;
+  uint8_t d[4];
+  uint8_t c = 0;
+  auto feed = [&](uint8_t b2, uint8_t b3, int frames, bool eng, bool drv) {
+    for (int i = 0; i < frames; i++) {
+      Gws197(c, b2, b3, d);
+      c = (uint8_t)((c + 1) % 15);
+      CHECK(g.OnFrame(d, 4));
+      g.Tick10ms(eng, drv);
+      g.Tick10ms(eng, drv);
+      g.Tick10ms(eng, drv);
+    }
+  };
+  feed(0x0E, 0xC0, 3, true, true);
+  feed(0x3E, 0xC0, 3, true, true); // Down1: P -> N
+  CHECK_EQ(g.State(), GWS_N);
+  feed(0x0E, 0xC0, 2, false, true);
+  feed(0x2E, 0xC0, 3, false, true); // Up2: R refused while rolling
+  CHECK_EQ(g.State(), GWS_N);
+  CHECK(g.Flash());
+  feed(0x0E, 0xC0, 2, false, true);
+  feed(0x4E, 0xC0, 3, false, true); // Down2: D taken while rolling
+  CHECK_EQ(g.State(), GWS_D);
+  feed(0x0E, 0xC0, 2, false, true);
+  feed(0x0E, 0xD5, 3, false, true); // P button refused while rolling
+  CHECK_EQ(g.State(), GWS_D);
+  feed(0x0E, 0xC0, 2, false, true);
+  feed(0x1E, 0xC0, 3, false, false); // Up1: D -> N, never gated
+  CHECK_EQ(g.State(), GWS_N);
+  feed(0x0E, 0xC0, 2, false, false);
+  feed(0x4E, 0xC0, 3, false, false); // TCU fault: D refused as well
+  CHECK_EQ(g.State(), GWS_N);
+
+  // The same split on a momentary lever (E65).
+  CanLever l = MakeLever(LEVER_BMW_E65);
+  const uint8_t rest[3] = {0x6A, 0x00, 0x80};
+  const uint8_t rPlus[3] = {0x2D, 0x04, 0x80};
+  const uint8_t dPlus[3] = {0x74, 0x03, 0x80};
+  auto feedL = [&](const uint8_t *f, int n, bool eng, bool drv) {
+    for (int i = 0; i < n; i++) {
+      CHECK(l.OnFrame(0x192, f, 3));
+      l.Tick10ms(eng, drv);
+    }
+  };
+  feedL(rest, 3, true, true);
+  CHECK_EQ(l.State(), GWS_P);
+  feedL(dPlus, 3, false, true); // D taken while rolling
+  CHECK_EQ(l.State(), GWS_D);
+  feedL(rest, 2, false, true);
+  feedL(rPlus, 3, false, true); // R refused while rolling
+  CHECK_EQ(l.State(), GWS_D);
+  CHECK(l.Flash());
+}
+
 void TestLever() {
   TestGwsCapture();
   TestGwsRules();
+  TestDriveGate();
   TestGwsDisplay();
   TestE65();
   TestJlr();

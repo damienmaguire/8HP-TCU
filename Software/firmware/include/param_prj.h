@@ -28,7 +28,7 @@
    3. Display values
  */
 // Next param id (increase when adding a new parameter!): 274
-// Next value id: 2191. Retired ids are never reused (test_params.cpp).
+// Next value id: 2192. Retired ids are never reused (test_params.cpp).
 // Retired parameter ids: once used by this firmware, now removed. A saved
 // parameter page may still hold them, so the start-up flash check
 // (flashguard.h) treats them as ours and parm_load() skips them.
@@ -180,7 +180,7 @@
   PARAM_ENTRY(CAT_SHIFT, GearInPumpMs, "ms", 0, 10000, 1000, 192)              \
   PARAM_ENTRY(CAT_SHIFT, GearInMotRpm, "rpm", 0, 3000, 100, 193)               \
   PARAM_ENTRY(CAT_COMM, CanTimeout, "ms", 50, 5000, 500, 112)                  \
-  PARAM_ENTRY(CAT_COMM, CanTxEnable, ONOFF, 0, 1, 0, 113)                      \
+  PARAM_ENTRY(CAT_COMM, CanTxEnable, ONOFF, 0, 1, 1, 113)                      \
   PARAM_ENTRY(CAT_COMM, CanLossTq, "Nm", 0, 1000, 600, 114)                    \
   PARAM_ENTRY(CAT_COMM, Can1Baud, CANBAUDS, 0, 4, 2, 116)                      \
   PARAM_ENTRY(CAT_COMM, Can2Baud, CANBAUDS, 0, 4, 2, 119)                      \
@@ -400,7 +400,8 @@
   VALUE_ENTRY(rPOS, "mOhm", 2187)                                              \
   VALUE_ENTRY(rPZYL, "mOhm", 2188)                                             \
   VALUE_ENTRY(rPHOLD, "mOhm", 2189)                                            \
-  VALUE_ENTRY(parkRelTmo, ONOFF, 2190)
+  VALUE_ENTRY(parkRelTmo, ONOFF, 2190)                                         \
+  VALUE_ENTRY(giGear, GEARS, 2191)
 
 // Generate the version string. This must be formatted without spaces to meet
 // the format requirements of the "units".
