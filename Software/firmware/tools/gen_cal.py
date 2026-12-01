@@ -50,7 +50,7 @@ Outputs:
 
 Only the items the shift engine uses are emitted for it: the
 pressure-to-current curves, the per-clutch fill data, line pressure,
-N->1/N->R gear-in data, and the shift data for the seven adjacent
+gear-in data from N into R and 1..8, and the shift data for the seven adjacent
 upshifts (12..78) and seven adjacent downshifts (21..87). Every table
 carries its source name and flash address in a comment.
 
@@ -179,7 +179,9 @@ CLUTCH_FIELDS = [
     ("tosfrs", "KF_TOSFRS_", "M"),
 ]
 
-ENGAGE_GEARS = ["1", "R"]
+# Gear-in from N, in the firmware's table order: R first, then 1..8, so the
+# index of a forward gear is the gear number (calEngage[GEAR_IDX]).
+ENGAGE_GEARS = ["R", "1", "2", "3", "4", "5", "6", "7", "8"]
 ENGAGE_FIELDS = [
     ("tfv1", "KL_TFV1_", "C"),
     ("tfcgv2", "KL_TFCGV2_", "C"),
@@ -501,7 +503,7 @@ def gen_330e(items, args):
             "extern const UpShiftCal calUp[CAL_NUM_PAIRS];     // 12 23 34 45 56 67 78",
             "extern const DownShiftCal calDown[CAL_NUM_PAIRS]; // 21 32 43 54 65 76 87",
             "extern const ClutchFillCal calClutch[5];          // A B C D E",
-            "extern const EngageCal calEngage[2];              // 0 = N->1, 1 = N->R",
+            "extern const EngageCal calEngage[9];              // gear-in from N: R, 1..8",
             "extern const CalCurve calEds[7];                  // A B C D E SYS K0, mbar -> 0.1 mA",
             "extern const CalMap calPsys[9];                   // R 1 2 3 4 5 6 7 8, x=m_t Nm, y=speed rpm",
             "extern const GlobalCal calGlobal;",
@@ -525,7 +527,7 @@ def gen_330e(items, args):
     src.append("const UpShiftCal calUp[CAL_NUM_PAIRS] = {\n" + ",\n".join(inits["up"]) + "\n};\n")
     src.append("const DownShiftCal calDown[CAL_NUM_PAIRS] = {\n" + ",\n".join(inits["down"]) + "\n};\n")
     src.append("const ClutchFillCal calClutch[5] = {\n" + ",\n".join(inits["clutch"]) + "\n};\n")
-    src.append("const EngageCal calEngage[2] = {\n" + ",\n".join(inits["engage"]) + "\n};\n")
+    src.append("const EngageCal calEngage[9] = {\n" + ",\n".join(inits["engage"]) + "\n};\n")
     src.append("const CalCurve calEds[7] = {\n   " + ",\n   ".join(eds) + "\n};\n")
     src.append("const CalMap calPsys[9] = {\n   " + ",\n   ".join(psys) + "\n};\n")
     src.append("const GlobalCal calGlobal = {\n" + "\n".join(glob_parts) + "\n};\n")
@@ -779,7 +781,6 @@ def gen_f11(curves, args, q030):
             ",\n".join("{\n" + ",\n".join(d) + "\n}" for d in dn_sets) + "\n};", ""]
     src += ["const EngageCal calF11EngageAll[9] = {\n" +
             ",\n".join(eng[gr] for gr in F11_GEARS) + "\n};", ""]
-    src += ["const EngageCal calF11Engage[2] = {\n" + eng["1"] + ",\n" + eng["R"] + "\n};", ""]
     src += ["const GlobalCal calF11Global = {\n" + "\n".join(glob) + "\n};", ""]
     src += ["// KL_TMAXPSYS: raw axis / values (unit not known), not used.",
             "const CalCurve calF11TmaxPsys = %s;" % tmax, ""]
@@ -794,8 +795,7 @@ def gen_f11(curves, args, q030):
            "// Shift tables per program, pairs as calUp / calDown.",
            "extern const UpShiftCal calF11Up[F11_PROGRAMS][CAL_NUM_PAIRS];",
            "extern const DownShiftCal calF11Down[F11_PROGRAMS][CAL_NUM_PAIRS];",
-           "extern const EngageCal calF11EngageAll[9]; // gear-in R, 1..8 (reference)",
-           "extern const EngageCal calF11Engage[2]; // N->1, N->R (used)",
+           "extern const EngageCal calF11EngageAll[9]; // gear-in from N: R, 1..8",
            "extern const GlobalCal calF11Global;  // F11 P_SYSMIN / GLS, psysn, kieds, tvpsein",
            "extern const CalCurve calF11TmaxPsys; // raw, not used",
            "extern const CalCurve calF11PosysCg;  // KL_POSYSCG, mbar vs degC, not used",

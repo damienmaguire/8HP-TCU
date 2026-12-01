@@ -104,9 +104,12 @@ public:
    void Configure(const GwsConfig &c) { cfg = c; }
    /// A received 0x197. Returns true if it passed DLC, CRC and counter.
    bool OnFrame(const uint8_t *d, uint8_t dlc);
-   /** Every 10 ms. engageOk: a new R / D / P may be taken (output speed
-    * at or below the gear-in limit and no fault). */
-   void Tick10ms(bool engageOk);
+   /** Every 10 ms. engageOk: a new R or P may be taken (output speed at
+    * or below the gear-in limit and no fault). driveOk: a new D may be
+    * taken (the TCU picks a gear for the output speed). */
+   void Tick10ms(bool engageOk, bool driveOk);
+   /// Same gate for R, D and P.
+   void Tick10ms(bool engageOk) { Tick10ms(engageOk, engageOk); }
    bool Valid() const { return seen && msSinceRx <= cfg.timeoutMs; }
    uint8_t State() const { return state; }
    /// Selector for the TCU (SEL_P / R / N / D; M = D).
@@ -126,7 +129,7 @@ public:
    static uint8_t TxCrc(const uint8_t *d);
 
 private:
-   void Take(uint8_t move, bool engageOk);
+   void Take(uint8_t move, bool engageOk, bool driveOk);
 
    GwsConfig cfg;
    bool seen;

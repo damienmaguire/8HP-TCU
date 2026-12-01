@@ -13,8 +13,12 @@ SDO on top of libopencm3.
 > (see "Parameters for unmeasured items" below). Do not connect this to a
 > car until those are resolved.
 >
-> The firmware sends **no CAN frames** by default (`CanTxEnable = 0`;
-> the CAN2 log is off in the code). SDO replies on CAN1 only go out when a tool asks.
+> By default the firmware sends only its two status frames, 0x301 and
+> 0x302, on CAN1 (`CanTxEnable = 1`, Damien's OK for torque reduction over
+> CAN). 0x301 carries the torque reduction request and 0x302 the motor
+> speed request used to leave P. Set `CanTxEnable = 0` to send nothing.
+> The status stream (`StreamEnable`), lever TX, the 0x0A0 torque ceiling
+> and the CAN2 log stay off. SDO replies on CAN1 only go out when a tool asks.
 > Immobiliser handling is out of scope.
 >
 > **Park lock:** read "Park lock safety (V5)" below before powering a car.
@@ -281,7 +285,7 @@ min / max levels can be taken on every 4th scan.
 | `gears.*` | Gear/clutch table, ratios, single-swap off/on elements, next step (adjacent only in v1) | §4, §5.1 |
 | `interlock.*` | Hard check before any output, on the commanded coil currents: a clutch is open only below `IlOpenLow` (A/B, 60 mA) or above `IlOpenHigh` (C/D/E, 790 mA); every clutch outside the allowed set must be open; <= 3 applied and forming a gear, or <= 4 inside the from/to union during a swap; never 5 | §4, Ian QA2 |
 | `sas.*` | Shift state machines with the OEM state numbers. Upshift KZU 1,2,4,9,10,13 + KAB 1,2,3,4,9,16; downshift KZU 1,2,5,9,12,18 + KAB 10..16; timeout 14 (KL_TMAXCG); power-on/coast picked at shift start from the torque sign; GLS PI on KZU or KAB with the OEM scaling and +-3 bar clamp; torque intervention KF_MEHAUPT / KF_MENACH | §5.3-5.6, `330E_SAS_FILL_RAMP.md`, Ian QA2 |
-| `engage.*` | N->1 / N->R: V1/V2 quick fill, then the last clutch (per `GearboxType`) fills and closes, fast only with confirmed no-slip, torque near 0 and line pressure OK | §5.7, Ian QA2 |
+| `engage.*` | Gear-in from N into R or 1..7 (per the cal): V1/V2 quick fill, then the last clutch (per `GearboxType`) fills and closes, fast only with confirmed no-slip, torque near 0 and line pressure OK | §5.7, Ian QA2 |
 | `eds.*` | Pressure -> current (KL_EDSKVA..K0), KF_KIEDSCG* temperature correction, slew limit (PZYL not slewed, kept in the safe state) | §6, `330E_EDS_PWM.md` |
 | `tle92466.*` | TLE92466ED SPI driver: frames, CRC, replies, ICC setup, setpoints, dither, read-back, diagnosis | datasheet Rev 1.2 (2022-02-01) |
 | `parksafe.*` | Park-lock safety rule and the PZYL pull-in pulse | Bob, Ian |
@@ -472,14 +476,17 @@ stm32_tcu.cpp) at what the old parameter defaulted to.
   slows. Neutral/limp is
   kept for hydraulic and electrical faults (the safe state). No gear-in is
   started while the frame is missing.
-* TX 0x301 (fixed, `COMM_STAT_ID`; only if `CanTxEnable = 1`): gear, mode,
+* TX 0x301 (fixed, `COMM_STAT_ID`; only if `CanTxEnable = 1`, the
+  default): gear, mode,
   target gear, fault, torque intervention request Nm (signed;
   0 when there is none), ATF + 40,
   flags (bit 0 shifting, 1 park request, 2 safe state, 3 hold motor
-  torque near 0 for gear-in, 4 CAN-loss gear hold, 5 coast shift). The torque intervention
-  request is the hook for the inverter: how it reaches the inverter is
-  open (Q5).
-* TX 0x302 (same condition): bytes 0-1 minimum motor speed the
+  torque near 0 for gear-in, 4 CAN-loss gear hold, 5 coast shift). The
+  torque intervention (bytes 4-5, signed Nm change, `KF_MEHAUPT` /
+  `KF_MENACH`, chosen by `TqInterv`, default upshifts) and bit 3 are what
+  the VCU (ZombieVerter) must act on to cut or hold the motor torque.
+* TX 0x302 (same condition, so it is on by default too): bytes 0-1
+  minimum motor speed the
   TCU asks for (rpm, 0 = none: 700 rpm to leave P and for 2 s after, or
   600 rpm (fixed) with `PumpFaultAct = MotorSpeed`; the VCU should turn the
   motor with the clutches open), byte 2 bit 0 waiting to leave P, bit 1
@@ -508,9 +515,11 @@ stm32_tcu.cpp) at what the old parameter defaulted to.
 interface (P / R / N / D / M plus M+ / M- tips, `canlever.h`) into the
 normal selector input, so the gear-in rules, the interlock and the
 CAN-loss rules are the same for all of them. The lever only *asks*: a
-change into R, D or P is taken only at or below `EngageMaxRpm` output
-speed and with no TCU fault; a refused request flashes the display. N is
-always allowed. When the lever's frames stop for longer than its timeout,
+change into R or P is taken only at or below `EngageMaxRpm` output
+speed and with no TCU fault; a change into D (or M) only with no TCU
+fault, at any speed, so the TCU can engage a gear that suits the speed
+(the TCU itself still refuses R while the car moves). A refused request
+flashes the display. N is always allowed. When the lever's frames stop for longer than its timeout,
 the CAN-loss rule applies (hold the last position). `LeverBus` picks
 CAN1 or CAN2. Lever TX (display / LEDs) is **off** in the code
 (`COMM_LEVER_TX`); turning it on also needs `CanTxEnable = 1`. Every
@@ -681,8 +690,11 @@ Implemented:
   maps (there are no separate coast ROM sets). The GLS moves to the other
   clutch: KZU for power-on upshifts and coast downshifts, KAB for coast
   upshifts and power-on downshifts (`KP/KI_GLSKAB`, `KL_TVGLSKABCG`).
-* N->1 / N->R engage with the last clutch per gearbox variant, neutral
-  with B pre-filled.
+* Gear-in from N with the clutch order per gearbox variant, neutral with
+  B pre-filled. At a standstill or slow (at or below `EngageMaxRpm`
+  output speed) D engages 1st; when the car is moving faster the TCU
+  picks a gear that suits the speed (see "Gear-in from N while moving").
+  R only at a standstill.
 * Line pressure: `max(KF_PSYS_<gear>(m_t, n_mot), P_SYSMIN<xy>)` while
   shifting, `P_SYSMIN_D/R` while engaging, `KF_PSYSN` in N/P, plus
   `LineOffset`, capped at `LineMax`.
@@ -755,6 +767,33 @@ Implemented:
     VCU sends P when it wants the lock in.
   * In the safe state every coil is off, PZYL included, whatever the
     speed: there the lock relies on the hydraulics (see "Safe state").
+* **Gear-in from N while moving** (Damien's OK, bench first). At or
+  below `EngageMaxRpm` (300 rpm output) D engages 1st, as before. Above
+  it the TCU picks the lowest gear, up to `TopGear`, that puts the input
+  at or below `AutoUpRpm` (the Auto upshift point), skipping any gear
+  that would put it above `ManMaxRpm` (the over-rev limit). If no gear
+  reaches `AutoUpRpm` it takes the highest gear inside `ManMaxRpm`; if
+  even that is too fast it waits in N. Only gears with OEM gear-in data
+  are used: on the 330e that is 1st to 7th (the OEM `KL_PGRASYN_8` is all
+  zero, so 8th is never engaged from N); on the F11 rows only 1st, as the
+  clutch order for 2nd..8th is not known. Each gear uses the OEM clutch
+  order {last, V1, V2}: 1 BAC, 2 BAE, 3 EBC, 4 EBD, 5 DBC, 6 DCE, 7 DAC,
+  8 DAE, R BAD (Ian, tables 0x4C214 / 0x4C21E / 0x4C228), and its own
+  `KL_PGRASYN_n` and gear-in timings from the cal. While it engages the
+  TCU asks the VCU for 0 Nm (0x301 bit 3), and the closing clutch brings
+  the motor up to the gear's speed. `giGear` shows the gear picked (N =
+  none, or waiting). No new parameters.
+  * **R only at a standstill (safety choice, for Damien to confirm):**
+    R is engaged only with the output below `ParkEngNab` (5 rpm), the
+    same limit as for P. With `ParkEngNab = 0` R falls back to the old
+    `EngageMaxRpm` limit.
+  * The speed sensors do not show the direction, so after R the TCU
+    does not engage a forward gear above `EngageMaxRpm` until the car has
+    stopped once (it waits in N): it could still be rolling backwards.
+  * The motor only turns forwards on the 8HP install (Damien ties the
+    inverter's forward direction line to 12 V), so R is purely
+    mechanical: the gearbox's R gear turns the output backwards.
+  * Speed sensors invalid: no gear-in above `EngageMaxRpm`.
 * Gear-in source rule (Ian 11 Q9d [I]): N -> D/R only after the LIN pump
   has delivered for `GearInPumpMs` (1 s) or with the motor at
   `GearInMotRpm` (100 rpm), and with line pressure at least `GearInMinP`
@@ -823,7 +862,7 @@ parameters to set once the value is known:
 | Manual mode limits | `ManMaxRpm`, `ManMinRpm` | 6000 / 1000 rpm | bench |
 | Spare outputs | `GpOut1Func`, `GpOut2Func`, `GpPwmFreq`, `GpPwmDuty` | off, 200 Hz (OUT3, read at start-up), 0 % | use not decided |
 | Aux pump LIN | `LinPumpEnable`, `LinPumpReq`, `LinPumpRpm`, `LinPumpP` | off; Auto; on below 500 rpm; 4 bar. Fixed in the code (`ConfigureLin`), no longer parameters: off above 550 rpm (50 rpm hysteresis), 0..125 degC (-15 degC for 5 s), < 20 bar, 800 ms off delay; enhanced checksum; 10 ms slot; 1.8 s bus fault; not-delivering check 1000 / 1500 ms below 100 rpm; replies checked; no charge plug input | Ian `330E_LIN_OIL_PUMP.md` |
-| Inverter torque CAN | `CanTxEnable`, `TqInterv`, `TqRamp` (ids fixed at 0x300 / 0x301) | placeholder frames, TX off | Q5, Q11 |
+| Inverter torque CAN | `CanTxEnable`, `TqInterv`, `TqRamp` (ids fixed at 0x300 / 0x301) | placeholder frame layout; TX **on** (0x301 / 0x302 only), upshifts | Q5, Q11 |
 | Applied clutch pressure | `ClutchApplyP` | 16500 mbar (valve fully open) | bench |
 | Engage fast close | `EngageCloseGrad` (20-50 bar/s), `EngageSyncMs` (50-100 ms), `EngageTqZero` | 30 bar/s, 80 ms, 10 Nm | Ian QA2, bench |
 | Engage fill/ramp | `EngageFillEq`, `EngageRamp` | 50 ms, 300 ms | bench |
@@ -848,7 +887,7 @@ parameters to set once the value is known:
 | `GearboxType` (id 9, was `Variant`) | 0 = 8HP75_330e (GA8P75HZ), 1 = 8HP45_F11, 2 = 8HP45_F11N47_v095, 3 = 8HP70_N57_v095, 4 = 8HP70_N63_v095, 5 = 8HP90_N74_v095, 6 = 8HP90_RR4N74_v095 | 0 | One row per gearbox and cal (`calset.cpp`): tables, default solenoid set, K0 present, the gear-in role table (Ian QA2 Q1), the channel 7 default, whether the LIN pump exists, size data [I]. Ids 0 / 1 are unchanged. |
 | `SolCurveSet` (id 214) | 0 = Auto, 1 = 330e_Q030, 2 = F11_v058, 3 = v095_8HP90, 4 = v095_8HP45_70 | 0 | Solenoid p->I curves per unit (valve hardware revision). Auto = the row's default. `solSetAct` shows the one in use. |
 | `Ch7Mode` | 0 = Variant, 1 = TCC, 2 = K0, 3 = ForceOpen | 0 | Channel 7 (K0 / TCC slot): F11 lock-up, 330e K0 (held at `K0Press`, 0 = open), or always open on either gearbox. `ch7Act` shows the result. |
-| `ManualGear` | 0 = Selector, 1 = P, 2 = R, 3 = N, 4..11 = 1st..8th | 0 | Manual mode only: picks P / R / N or a gear in D instead of the selector. Gear-in is still to 1st (or R) through the engage logic, then the TCU steps one gear at a time, each step inside `ManMinRpm` / `ManMaxRpm` (it waits rather than force a step), with the engage output-speed limit, `TopGear`, the CAN-loss rules and the interlock unchanged. Tips are ignored while a gear is picked. |
+| `ManualGear` | 0 = Selector, 1 = P, 2 = R, 3 = N, 4..11 = 1st..8th | 0 | Manual mode only: picks P / R / N or a gear in D instead of the selector. Gear-in from N follows the same rule as D (1st when slow, a gear for the speed when moving, R only at a standstill), then the TCU steps one gear at a time, each step inside `ManMinRpm` / `ManMaxRpm` (it waits rather than force a step), with the engage output-speed limit, `TopGear`, the CAN-loss rules and the interlock unchanged. Tips are ignored while a gear is picked. |
 | `DriveMode` | 0 = Normal, 1 = Sport, 2 = Track | 0 | See "Drive modes" below. |
 | `EcuType` | 0 = None/VCU | 0 | Placeholder: which CAN1 protocol (`canif.cpp`). OEM engine ECUs will be added later. |
 | `ShifterType` | 0 = BMW_GWS, 1 = Analog, 2 = BMW_E65, 3 = JLR_G1, 4 = JLR_G2, 5 = PKP2300, 6 = VCU_Frame | 0 | CAN gear levers: see "CAN gear levers". Until a lever's own frames are seen (and always with 6 = VCU_Frame) the placeholder VCU frame is used: selector in byte 0 and tips in byte 6 of the 0x300 frame. Analog **placeholder mapping**: `park_in` high = P; `notpark_in` high = R/N/D from `ana_in` (below `ShAnaR` = R, below `ShAnaN` = N, else D); both or neither high, or `ana_in` outside `ShAnaMin..Max` = N plus a `SHIFTER` fault; `din1` = tip up, `din2` = tip down. Inputs must be stable for 20 ms. |
@@ -900,7 +939,7 @@ retired ids stay free and no id changes its name).
 | TLE92466ED | `drvFlags0` / `drvFlags1` (FB_STAT bits 15:0 of IC10 / IC11), `tleSup` (1 IC10 / 2 IC11 not in Mission Mode, 4 VBAT, 8 VIO, 16 VDD, 32 over-temperature, 64 clock, 128 SPI error, 256 chip reset, 512 chip put back into Mission Mode), `tleVbat` (IC10's VBAT, mV), `tleTemp` (hottest chip, C), `tleComErr` (SPI errors since start) |
 | Temperatures | `atfTemp` sump, `tBoard` (board NTC when valid, else the STM32 die sensor, uncalibrated, about +-20 C), `tBoardSrc` (0 Die, 1 NTC), `lpTempRaw` pump (raw only) |
 | Speeds | `nIn` n_t, `nOut` n_ab, `nAux` n6 (rpm), `ratio` n_t / n_ab x 1000, `slip` n_t - sync of the current gear (rpm) |
-| Gear | `gear`, `target`, `selGear` (ManualGear / VCU request, else the TCU target; N in P/N, R in R), `opmode`, `zkzu`, `zkab`, `engphase`, `inertia`, `drvMode`, `shiftMd` |
+| Gear | `giGear` (gear picked for gear-in from N; N = none or waiting), `gear`, `target`, `selGear` (ManualGear / VCU request, else the TCU target; N in P/N, R in R), `opmode`, `zkzu`, `zkab`, `engphase`, `inertia`, `drvMode`, `shiftMd` |
 | Line pressure | `pSys` requested, `pSysMeas` measured (-1: no sensor on the board) |
 | LIN pump | `lpState`, `lpRpm`, `lpCurr`, `lpVolt`, `lpEb0`, `lpEb1`, `lpClass`, `lpBusFlt` |
 | Park | `parkSt` (0 Engaged, 1 Releasing, 2 Released, 3 Engaging, 4 Unheld = INIT / safe), `parkMag` (as driven), `parkWait` (pressure), `parkBrkW` (footbrake), `brake` (as used), `brakePin` (12 V brake input PD1), `parkInh` (P held off, or release held off: still moving), `parkRelTmo` (the last release went ahead on the `ParkRelTmo` timeout), `parkHold` (park-lock rule holding PZYL on) |
@@ -962,7 +1001,10 @@ by item. Labels as in his notes: [C] confirmed in code or cal/A2L, [I]
 inferred, [H] hypothesis.
 
 * **Gear-in last clutch (QA2 Q1)** - resolved [C]. Roles {last, V1, V2}:
-  330e (tables 0x4C214 / 0x4C21E / 0x4C228) 1st {B, A, C}, R {B, A, D};
+  330e (tables 0x4C214 / 0x4C21E / 0x4C228) 1st {B, A, C}, R {B, A, D},
+  and for gear-in while moving 2 {B, A, E}, 3 {E, B, C}, 4 {E, B, D},
+  5 {D, B, C}, 6 {D, C, E}, 7 {D, A, C}, 8 {D, A, E} (Ian's shift-logic
+  reply; 8th has no gear-in data, so it is not used);
   F11 (0x5BA08 / 0x5BA12 / 0x5BA1C) 1st {C, A, B}, R {D, A, B}.
   `GearboxType` parameter (was `Variant`), default 0 = 8HP75 330e. V2 starts `KL_TVKZUCGV2_n` (300 ->
   50 ms) after V1. Since Damien's OK the F11 EDS and fill tables are per
@@ -1096,7 +1138,7 @@ Still open:
    the mechanical pump carries the oil supply. `PumpFaultAct` (default 0 =
    report only; 1 = ask the VCU for 600 rpm; 2 = no new gear-in).
    The schedule always keeps running and `FaultClear` sends one clear
-   frame. The motor speed request only goes out with `CanTxEnable`.
+   frame. The motor speed request only goes out with `CanTxEnable` (on by default).
 7. **Gear-in waiting for the pump** - answered (Q9d): minimum pressure, no
    fixed wait in the OEM; the "pump 1 s or motor turning" rule is Ian's
    recommendation [I] (`GearInPumpMs`, `GearInMotRpm`).

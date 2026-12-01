@@ -41,8 +41,7 @@ extern const CalMap calF11Psys[9];    // R 1..8, x=m_t Nm, y=n_mot rpm [I]
 // Shift tables per program, pairs as calUp / calDown.
 extern const UpShiftCal calF11Up[F11_PROGRAMS][CAL_NUM_PAIRS];
 extern const DownShiftCal calF11Down[F11_PROGRAMS][CAL_NUM_PAIRS];
-extern const EngageCal calF11EngageAll[9]; // gear-in R, 1..8 (reference)
-extern const EngageCal calF11Engage[2]; // N->1, N->R (used)
+extern const EngageCal calF11EngageAll[9]; // gear-in from N: R, 1..8
 extern const GlobalCal calF11Global;  // F11 P_SYSMIN / GLS, psysn, kieds, tvpsein
 extern const CalCurve calF11TmaxPsys; // raw, not used
 extern const CalCurve calF11PosysCg;  // KL_POSYSCG, mbar vs degC, not used

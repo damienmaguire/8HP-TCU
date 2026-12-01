@@ -142,11 +142,13 @@ uint16_t CanLever::CounterErrors() const {
   return cfg.type == LEVER_BMW_GWS ? gws.CounterErrors() : cntErr;
 }
 
-/// Take a requested position through the engage gate. N is always allowed.
-void CanLever::Request(uint8_t want, bool engageOk) {
+/// Take a requested position through the engage gate. N is always allowed;
+/// D and M use the drive gate, R and P the engage gate.
+void CanLever::Request(uint8_t want, bool engageOk, bool driveOk) {
   if (want == state)
     return;
-  if (want != GWS_N && !engageOk) {
+  bool ok = (want == GWS_D || want == GWS_M) ? driveOk : engageOk;
+  if (want != GWS_N && !ok) {
     flashMs = 1000;
     flashOnce = true;
     rejected = want;
@@ -212,9 +214,9 @@ bool CanLever::OnFrame(uint32_t id, const uint8_t *d, uint8_t dlc) {
 }
 
 // Timeout, debounce and the engage gate, every 10 ms.
-void CanLever::Tick10ms(bool engageOk) {
+void CanLever::Tick10ms(bool engageOk, bool driveOk) {
   if (cfg.type == LEVER_BMW_GWS) {
-    gws.Tick10ms(engageOk);
+    gws.Tick10ms(engageOk, driveOk);
     return;
   }
   if (flashMs >= 10)
@@ -232,7 +234,7 @@ void CanLever::Tick10ms(bool engageOk) {
       lastCode = pendCode;
       static const uint8_t e65[4] = {0xFF, GWS_P, GWS_R, GWS_D};
       if (pendCode >= 1 && pendCode <= 3)
-        Request(e65[pendCode], engageOk);
+        Request(e65[pendCode], engageOk, driveOk);
     }
     break;
   case LEVER_JLR_G1:
@@ -241,7 +243,8 @@ void CanLever::Tick10ms(bool engageOk) {
     // points somewhere the TCU will not go yet.
     int want = pendCount >= cfg.debounce ? JlrToState(pendCode) : -1;
     if (want >= 0 && want != state) {
-      if (want == GWS_N || engageOk)
+      bool ok = (want == GWS_D || want == GWS_M) ? driveOk : engageOk;
+      if (want == GWS_N || ok)
         state = (uint8_t)want;
       else
         flashMs = 100;
@@ -253,10 +256,10 @@ void CanLever::Tick10ms(bool engageOk) {
     uint8_t keys = pendCode;
     uint8_t pressed = keys & ~prevKeys;
     prevKeys = keys;
-    if (pressed & PKP_KEY_D) Request(GWS_D, engageOk);
-    if (pressed & PKP_KEY_R) Request(GWS_R, engageOk);
-    if (pressed & PKP_KEY_N) Request(GWS_N, engageOk);
-    if (pressed & PKP_KEY_P) Request(GWS_P, engageOk);
+    if (pressed & PKP_KEY_D) Request(GWS_D, engageOk, driveOk);
+    if (pressed & PKP_KEY_R) Request(GWS_R, engageOk, driveOk);
+    if (pressed & PKP_KEY_N) Request(GWS_N, engageOk, driveOk);
+    if (pressed & PKP_KEY_P) Request(GWS_P, engageOk, driveOk);
     break;
   }
   default:

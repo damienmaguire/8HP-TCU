@@ -97,7 +97,7 @@ bool GwsLever::OnFrame(const uint8_t *d, uint8_t dlc) {
 }
 
 // Turn a debounced lever move into the next position (the OEM table).
-void GwsLever::Take(uint8_t move, bool engageOk) {
+void GwsLever::Take(uint8_t move, bool engageOk, bool driveOk) {
   uint8_t want = state;
   bool gated = false;
   switch (move) {
@@ -142,7 +142,7 @@ void GwsLever::Take(uint8_t move, bool engageOk) {
   }
   if (want == state)
     return;
-  if (gated && !engageOk) {
+  if (gated && !(want == GWS_D ? driveOk : engageOk)) {
     flashMs = 1000; // blocked request [I]
     return;
   }
@@ -150,7 +150,7 @@ void GwsLever::Take(uint8_t move, bool engageOk) {
 }
 
 // Timeout and debounce, every 10 ms.
-void GwsLever::Tick10ms(bool engageOk) {
+void GwsLever::Tick10ms(bool engageOk, bool driveOk) {
   tipUp = tipDown = false;
   if (flashMs >= 10)
     flashMs -= 10;
@@ -177,7 +177,7 @@ void GwsLever::Tick10ms(bool engageOk) {
       if (state == GWS_M)
         state = GWS_D; // out of the side gate
     } else {
-      Take(pendMove, engageOk);
+      Take(pendMove, engageOk, driveOk);
     }
   }
 }

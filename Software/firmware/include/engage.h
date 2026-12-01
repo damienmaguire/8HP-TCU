@@ -21,7 +21,9 @@
 
 #include <stdint.h>
 
-/* Gear-in from neutral: N -> 1 (D) and N -> R.
+/* Gear-in from neutral: N -> R, and N -> 1..8 (D). At standstill D
+ * engages 1st; while rolling the controller picks a higher gear that suits
+ * the output speed (Tcu::GearInGear) and engages it straight from N.
  *
  * Source: 330E_OPEN_TCU_CONTROL_SPEC.md section 5.7 and
  * 330E_SAS_FILL_RAMP.md section 6 [C names]. The OEM fills the two
@@ -31,13 +33,20 @@
  *
  * Which clutch closes last depends on the gearbox variant (Ian, QA2
  * answer 1) [C]. Roles {last, V1, V2}:
- *   330e (tables 0x4C214 / 0x4C21E / 0x4C228): 1st {B, A, C}, R {B, A, D}.
+ *   330e (tables 0x4C214 / 0x4C21E / 0x4C228, Ian's shift-logic reply Q1):
+ *     R {B, A, D}, 1 {B, A, C}, 2 {B, A, E}, 3 {E, B, C}, 4 {E, B, D},
+ *     5 {D, B, C}, 6 {D, C, E}, 7 {D, A, C}, 8 {D, A, E}.
  *     B is the internal launch element on the converterless hybrid.
  *   F11 8HP (tables 0x5BA08 / 0x5BA12 / 0x5BA1C): 1st {C, A, B}, R {D, A, B}.
+ *     The F11 rows for 2nd..8th have not been read, so the F11 only
+ *     engages 1st and R.
+ * A gear can only be engaged when its role row is known and its gear-in
+ * closing ramp (KL_PGRASYN_n) is not all zero. In the 330e calibration
+ * KL_PGRASYN_8 is all zero, so the OEM never engages 8th from N; nor do we.
  * The variant is the GearboxType parameter (default 330e, which matches the
  * calibration in use); only this table differs for now.
  *
- * V2 starts filling KL_TVKZUCGV2_n (300 -> 50 ms) after V1.
+ * V2 starts filling KL_TVKZUCGV2_n after V1 (300 -> 50 ms on N -> 1).
  *
  * Closing (QA2 answers 1 and 6):
  *  - OEM [C]: KL_PGRASYN_n (1 / 1 / 1.1 / 3 / 5 / 15 bar/s at -50..400 Nm)
@@ -93,7 +102,8 @@ class Engage
 {
 public:
    Engage();
-   /// gear is GEAR_1 or GEAR_R. Returns false for any other gear.
+   /// gear is GEAR_R or GEAR_1..GEAR_8. Returns false if that gear cannot
+   /// be engaged from N on this variant (see Available).
    bool Start(int gear, const EngageConfig &cfg);
    void Tick(const EngageInputs &in); // 10 ms
    void Abort() { phase = ENG_IDLE; }
@@ -110,8 +120,15 @@ public:
    /// The fast close is running (for logging/tests).
    bool FastClose() const { return fast; }
 
-   /// Last clutch in for gear (GEAR_1 or GEAR_R) on a variant, -1 if none.
+   /// Last clutch in for a gear on a variant, -1 if none.
    static int PowerFlowClutch(int gear, int variant);
+   /// First and second filling clutch (V1, V2) for a gear, -1 if none.
+   static int V1Clutch(int gear, int variant);
+   static int V2Clutch(int gear, int variant);
+   /// Can this gear be engaged from N on this variant with the active cal?
+   static bool Available(int gear, int variant);
+   /// Index of a gear in the gear-in tables (calEngage): R = 0, 1..8 = gear.
+   static int CalIndex(int gear);
 
 private:
    int32_t FillPressure(int clutch, int32_t tInPhase, int32_t fillTotal,

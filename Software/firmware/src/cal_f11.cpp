@@ -3581,33 +3581,6 @@ const EngageCal calF11EngageAll[9] = {
 }
 };
 
-const EngageCal calF11Engage[2] = {
-{
-   {4, f11ge1_tfv1_x, f11ge1_tfv1_y}, // tfv1 (F11 stage 4 [I])
-   {4, f11ge1_tfcgv2_x, f11ge1_tfcgv2_y}, // tfcgv2 (330e Q030 FALLBACK [H: the F11 record at this slot is a 16-bit curve on another axis])
-   {4, f11ge1_tvkzu_x, f11ge1_tvkzu_y}, // tvkzu (F11 stage 4 [I])
-   {8, 10, f11ge1_pkzu_x, f11ge1_pkzu_y, f11ge1_pkzu_z}, // pkzu (F11 stage 4 [I])
-   {6, f11ge1_pgrasyn_x, f11ge1_pgrasyn_y}, // pgrasyn (F11 [I])
-   {6, f11ge1_pgrasynv1_x, f11ge1_pgrasynv1_y}, // pgrasynv1 (F11 [I])
-   {6, f11ge1_pgrasynv2_x, f11ge1_pgrasynv2_y}, // pgrasynv2 (F11 [I])
-   {4, f11ge1_tvkzucgv2_x, f11ge1_tvkzucgv2_y}, // tvkzucgv2 (F11 stage 4 [I])
-   1000, // t_syn (F11 stage 4 [I])
-   {3, f11ge1_porasyn_x, f11ge1_porasyn_y}, // porasyn (F11 [I])
-},
-{
-   {4, f11geR_tfv1_x, f11geR_tfv1_y}, // tfv1 (F11 stage 4 [I])
-   {4, f11geR_tfcgv2_x, f11geR_tfcgv2_y}, // tfcgv2 (330e Q030 FALLBACK [H: the F11 record at this slot is a 16-bit curve on another axis])
-   {4, f11geR_tvkzu_x, f11geR_tvkzu_y}, // tvkzu (F11 stage 4 [I])
-   {8, 10, f11geR_pkzu_x, f11geR_pkzu_y, f11geR_pkzu_z}, // pkzu (F11 stage 4 [I])
-   {6, f11geR_pgrasyn_x, f11geR_pgrasyn_y}, // pgrasyn (F11 [I])
-   {6, f11geR_pgrasynv1_x, f11geR_pgrasynv1_y}, // pgrasynv1 (F11 [I])
-   {6, f11geR_pgrasynv2_x, f11geR_pgrasynv2_y}, // pgrasynv2 (F11 [I])
-   {4, f11geR_tvkzucgv2_x, f11geR_tvkzucgv2_y}, // tvkzucgv2 (F11 stage 4 [I])
-   1000, // t_syn (F11 stage 4 [I])
-   {3, f11geR_porasyn_x, f11geR_porasyn_y}, // porasyn (F11 [I])
-}
-};
-
 const GlobalCal calF11Global = {
    17000, // p_sysminpsaus P_SYSMINPSAUS @0x26df8c (330e Q030 FALLBACK [H: no F11 item])
    7000, // p_sysmin_d P_SYSMIN_D@F11T @0x1cc1e0 (F11 stage 4 [I])

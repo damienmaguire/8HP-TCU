@@ -146,7 +146,7 @@ struct GlobalCal
 extern const UpShiftCal calUp[CAL_NUM_PAIRS];     // 12 23 34 45 56 67 78
 extern const DownShiftCal calDown[CAL_NUM_PAIRS]; // 21 32 43 54 65 76 87
 extern const ClutchFillCal calClutch[5];          // A B C D E
-extern const EngageCal calEngage[2];              // 0 = N->1, 1 = N->R
+extern const EngageCal calEngage[9];              // gear-in from N: R, 1..8
 extern const CalCurve calEds[7];                  // A B C D E SYS K0, mbar -> 0.1 mA
 extern const CalMap calPsys[9];                   // R 1 2 3 4 5 6 7 8, x=m_t Nm, y=speed rpm
 extern const GlobalCal calGlobal;
