@@ -28,12 +28,12 @@
    3. Display values
  */
 // Next param id (increase when adding a new parameter!): 274
-// Next value id: 2192. Retired ids are never reused (test_params.cpp).
+// Next value id: 2195. Retired ids are never reused (test_params.cpp).
 // Retired parameter ids: once used by this firmware, now removed. A saved
 // parameter page may still hold them, so the start-up flash check
 // (flashguard.h) treats them as ours and parm_load() skips them.
-// 28-33 AtfT1..6 and 137-142 AtfR1..6: the ATF curve is now a fixed table
-// (anaconv.h). 155, 156, 164-166, 168-170, 195-203: LIN pump settings now
+// 28-33 AtfT1..6 and 137-142 AtfR1..6: the ATF and motor curves are now
+// fixed tables (anaconv.h). 155, 156, 164-166, 168-170, 195-203: LIN pump settings now
 // fixed in stm32_tcu.cpp (ConfigureLin). 230-242: adaptation entry
 // conditions and rule, now fixed in stm32_tcu.cpp (ConfigureTcu). 108,
 // 110, 111, 115, 117, 118, 215, 216, 218-228, 249, 250, 262, 263:
@@ -401,7 +401,10 @@
   VALUE_ENTRY(rPZYL, "mOhm", 2188)                                             \
   VALUE_ENTRY(rPHOLD, "mOhm", 2189)                                            \
   VALUE_ENTRY(parkRelTmo, ONOFF, 2190)                                         \
-  VALUE_ENTRY(giGear, GEARS, 2191)
+  VALUE_ENTRY(giGear, GEARS, 2191)                                             \
+  VALUE_ENTRY(motTemp, "C", 2192)                                              \
+  VALUE_ENTRY(motOhm, "ohm", 2193)                                             \
+  VALUE_ENTRY(motAdc, "dig", 2194)
 
 // Generate the version string. This must be formatted without spaces to meet
 // the format requirements of the "units".

@@ -90,13 +90,28 @@ int32_t TempInputOhms(int32_t counts, int32_t rPullUp) {
 }
 
 // Resistance to degC through the user's R / T table (interpolated).
-// ATF sensor curve. PROVISIONAL and unmeasured (a generic NTC): replace
-// with the measured 8HP sensor points once they are known.
-static const int32_t kAtfOhms[6] = {70, 190, 450, 1180, 3800, 26000};
-static const int32_t kAtfDegC[6] = {140, 100, 70, 40, 10, -30};
+// Oil (ATF) and motor NTC curves. Damien's 2 Dec 2026 resistances,
+// 6-50 C, fitted with a Beta model (oil R25 = 2199 ohm, B = 3398 K;
+// motor R25 = 2398 ohm, B = 3868 K). 10 degC steps from -40 to 150 C.
+// Values from 10 C to 50 C are in the fitted range. The rest are
+// extrapolated and provisional.
+static const int32_t kNtcDegC[] = {
+    -40, -30, -20, -10, 0, 10, 20, 30, 40, 50,
+    60, 70, 80, 90, 100, 110, 120, 130, 140, 150};
+static const int32_t kAtfOhms[] = {
+    52733, 28959, 16675, 10013, 6241, 4022, 2671, 1822, 1274, 911,
+    664, 493, 373, 286, 223, 176, 140, 113, 92, 76};
+static const int32_t kMotOhms[] = {
+    89270, 45120, 24069, 13467, 7862, 4768, 2992, 1936, 1288, 879,
+    614, 437, 318, 235, 177, 135, 104, 82, 65, 52};
+static const int kNtcPts = sizeof(kNtcDegC) / sizeof(kNtcDegC[0]);
 
 int32_t AtfTempC(int32_t ohms) {
-  return TempFromOhms(ohms, kAtfOhms, kAtfDegC, 6);
+  return TempFromOhms(ohms, kAtfOhms, kNtcDegC, kNtcPts);
+}
+
+int32_t MotTempC(int32_t ohms) {
+  return TempFromOhms(ohms, kMotOhms, kNtcDegC, kNtcPts);
 }
 
 int32_t TempFromOhms(int32_t r, const int32_t *rp, const int32_t *tp, int n) {

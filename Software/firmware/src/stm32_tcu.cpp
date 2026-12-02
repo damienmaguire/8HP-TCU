@@ -1513,9 +1513,11 @@ static void Ms100Task() {
   if (Param::GetInt(Param::UvLimit) > 0 && vbatmV < Param::GetInt(Param::UvLimit))
     ErrorMessage::Post(ERR_UNDERVOLT);
 
-  // ATF temperature: sensor resistance from the selected input, then the
-  // fixed curve in AnaConv::AtfTempC (provisional, a generic NTC until the
-  // 8HP sensor is measured). Fixed value by default (AtfSource = Fixed).
+  // Oil (ATF) and motor temperatures. AtfInput is the oil sensor; the
+  // other TempIn pin is the motor sensor. Both use the measured/fitted
+  // curves in anaconv.cpp (entries outside 6-50 C are extrapolated).
+  // AtfSource stays Fixed by default, so control still uses AtfFixed
+  // until the oil sensor is enabled.
   bool in2 = Param::GetInt(Param::AtfInput) == 1;
   int32_t adc = SlowAdc::Get(in2 ? SlowAdc::ATF2 : SlowAdc::ATF1);
   int32_t ohm = AnaConv::TempInputOhms(adc, in2 ? AnaConv::TEMPIN2_PULLUP
@@ -1533,6 +1535,22 @@ static void Ms100Task() {
     atfTemp = Param::GetInt(Param::AtfFixed);
   }
   Param::SetInt(Param::atfTemp, atfTemp);
+  {
+    int32_t madc = SlowAdc::Get(in2 ? SlowAdc::ATF1 : SlowAdc::ATF2);
+    int32_t mohm = AnaConv::TempInputOhms(madc, in2 ? AnaConv::TEMPIN1_PULLUP
+                                                    : AnaConv::TEMPIN2_PULLUP);
+    int32_t motTemp;
+    Param::SetInt(Param::motAdc, madc);
+    Param::SetInt(Param::motOhm, mohm);
+    if (mohm < Param::GetInt(Param::AtfRMin) ||
+        mohm > Param::GetInt(Param::AtfRMax)) {
+      motTemp = ATF_SUBSTITUTE_C;
+      ErrorMessage::Post(ERR_MOTSENSOR);
+    } else {
+      motTemp = AnaConv::MotTempC(mohm);
+    }
+    Param::SetInt(Param::motTemp, motTemp);
+  }
   {
     int32_t tb;
     int src = AnaConv::BoardTempC(true, SlowAdc::Get(SlowAdc::BOARD_NTC),

@@ -37,6 +37,7 @@
   ERROR_MESSAGE_ENTRY(SPEEDSENS, ERROR_DISPLAY)                                \
   ERROR_MESSAGE_ENTRY(GEARRATIO, ERROR_STOP)                                   \
   ERROR_MESSAGE_ENTRY(ATFSENSOR, ERROR_DISPLAY)                               \
+  ERROR_MESSAGE_ENTRY(MOTSENSOR, ERROR_DISPLAY)                               \
   ERROR_MESSAGE_ENTRY(LINPUMP, ERROR_DISPLAY)                                 \
   ERROR_MESSAGE_ENTRY(SHIFTER, ERROR_DISPLAY)                                 \
   ERROR_MESSAGE_ENTRY(CALSIG, ERROR_STOP)                                     \
