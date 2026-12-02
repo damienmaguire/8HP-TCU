@@ -93,19 +93,37 @@ void TestAnaConv() {
   CHECK_EQ(TempInputOhms(4095, 2600), -1);
   CHECK_EQ(TempInputOhms(0, 2600), 0); // short
 
-  // Generic NTC table (the old AtfR / AtfT defaults): falling resistance with T
+  // Interpolation works on a falling-resistance (NTC) table, and on an
+  // ascending (PTC-style) table.
   const int32_t rPts[] = {70, 190, 450, 1180, 3800, 26000};
   const int32_t tPts[] = {140, 100, 70, 40, 10, -30};
   CHECK_EQ(TempFromOhms(1180, rPts, tPts, 6), 40);
   CHECK_EQ(TempFromOhms(10, rPts, tPts, 6), 140);      // clamp hot end
   CHECK_EQ(TempFromOhms(90000, rPts, tPts, 6), -30);   // clamp cold end
   CHECK_EQ(TempFromOhms(815, rPts, tPts, 6), 55);      // halfway 450..1180
-  // The fixed ATF curve gives the same as the old default parameters.
-  const int32_t rTry[] = {10, 70, 130, 190, 450, 815, 1180, 3800, 26000, 90000};
-  for (int32_t r : rTry)
-    CHECK_EQ(AtfTempC(r), TempFromOhms(r, rPts, tPts, 6));
-  CHECK_EQ(AtfTempC(70), 140);
-  CHECK_EQ(AtfTempC(26000), -30);
+  // Oil and motor curves: Damien's 2 Dec 2026 points, within 1 C of the
+  // 10 degC Beta table. Ends clamp. (16 C oil is 17 C because of
+  // interpolation; 40 C is 39 C for the same reason.)
+  CHECK_EQ(AtfTempC(4860), 6);
+  CHECK_EQ(AtfTempC(3075), 17);
+  CHECK_EQ(AtfTempC(2180), 25);
+  CHECK_EQ(AtfTempC(1630), 33);
+  CHECK_EQ(AtfTempC(1290), 39);
+  CHECK_EQ(AtfTempC(1070), 45);
+  CHECK_EQ(AtfTempC(915), 49);
+  CHECK_EQ(AtfTempC(52733), -40);
+  CHECK_EQ(AtfTempC(76), 150);
+  CHECK_EQ(AtfTempC(20), 150);     // clamp hot end
+  CHECK_EQ(AtfTempC(90000), -40);  // clamp cold end
+  CHECK_EQ(MotTempC(5680), 7);
+  CHECK_EQ(MotTempC(3650), 16);
+  CHECK_EQ(MotTempC(2420), 25);
+  CHECK_EQ(MotTempC(1720), 33);
+  CHECK_EQ(MotTempC(1300), 39);
+  CHECK_EQ(MotTempC(1050), 45);
+  CHECK_EQ(MotTempC(870), 50);
+  CHECK_EQ(MotTempC(89270), -40);
+  CHECK_EQ(MotTempC(52), 150);
   // Ascending table works as well (PTC-style sensor)
   const int32_t rUp[] = {500, 1000};
   const int32_t tUp[] = {0, 100};

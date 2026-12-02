@@ -224,7 +224,7 @@ still call it J1).
 | OUT3 | PC6 (TIM3_CH1, full remap) | NCV8402, PWM at `GpPwmFreq` (set at start-up), `GpPwmDuty` % |
 | Speed ISS / OSS / n6 | PA0 / PA1 / PA2 (ADC12_IN0..2) | 10k / 1 nF RC each; ADC1 continuous scan + DMA (below), edges with `SpdAdcLo` / `SpdAdcHi` hysteresis; sensor supply always on |
 | vbat (board 12 V) | PC0 (IN10) | 8.2k / 1.8k divider (x 5.556), `VbatScale` 18330 mV full scale. The TLEs also measure their own VBAT (`tleVbat`) |
-| atf_temp1 / atf_temp2 | PC1 (IN11) / PC2 (IN12) | 2.7k / 2.7k pull-up to 5 V, then /2; `AtfInput` picks one |
+| atf_temp1 / atf_temp2 | PC1 (IN11) / PC2 (IN12) | 2.7k / 2.7k pull-up to 5 V, then /2; `AtfInput` is the oil (ATF) sensor, the other pin is the motor temp sensor |
 | ana_in | PC3 (IN13) | /2, 0-6.6 V (analog shifter placeholder) |
 | Board NTC | PB0 (ADC12_IN8) | 10k at 25 C, B 3950, 10k pull-up to 3V3, NTC to GND; table in `anaconv.h`; `tBoard` from it when valid |
 | 12 V inputs | T15 PD0, BRAKE_IN PD1 (EXTI1), SHIFT_UP PD2, SHIFT_DN PD3, D1 / D2 / PARK / NOT_PARK PD4..PD7 | ZV1.3 circuit (SMF16A TVS, 4.7k series, 1.5k to GND, 1 uF; 12 V -> 2.9 V, RC about 1.14 ms), active high, `INPUT_FLT`; BRAKE_IN is debounced over 3 samples (30 ms) |
@@ -856,7 +856,7 @@ parameters to set once the value is known:
 | Speed sensor teeth | `TeethIn`, `TeethOut`, `TeethAux` (no pin) | 60 (OEM firmware value) | Q3 |
 | Speed timeout / minimum | `SpdTimeout`, `SpdMinRpm` | 100 ms, 30 rpm | Q3 |
 | Speed sensor ADC thresholds | `SpdAdcLo`, `SpdAdcHi` (read `spdInLo/Hi`, `spdOutLo/Hi` to set them) | 900 / 1200 mV (for 0.7 / 1.4 V) | bench, REV RC filter |
-| ATF sensor | `AtfSource`, `AtfFixed`, `AtfInput`, `AtfRMin/Max` | fixed 40 degC; the curve is hard-coded, not a parameter (`AnaConv::AtfTempC`: 70R = 140, 190R = 100, 450R = 70, 1180R = 40, 3800R = 10, 26k = -30 degC), a provisional generic NTC until the 8HP sensor is measured | Q4, Damien (which input) |
+| ATF / motor temp sensors | `AtfSource`, `AtfFixed`, `AtfInput`, `AtfRMin/Max` | fixed 40 degC for control until `AtfSource` is set to Sensor; both curves are hard-coded (`AnaConv::AtfTempC` / `MotTempC`, 10 degC Beta tables from Damien's 2 Dec 2026 readings). 6-50 C is measured/fitted; outside that range is extrapolated and provisional | Q4, Damien (which input is oil) |
 | Battery voltage scaling | `VbatScale` | 18330 mV full scale (8.2k / 1.8k divider) | Bob |
 | Analog shifter | `ShAnaR`, `ShAnaN`, `ShAnaMin`, `ShAnaMax` | 1500 / 3000 / 200 / 6000 mV | shifter not chosen |
 | Manual mode limits | `ManMaxRpm`, `ManMinRpm` | 6000 / 1000 rpm | bench |
@@ -937,7 +937,7 @@ retired ids stay free and no id changes its name).
 | Valves A-E, SYS, Ch7 (TCC/K0), POS, PZYL | commanded pressure `pA`..`pE`, `pSys`, `pCh7` (mbar; POS / PZYL are current-only); target current `itA`..`itPZYL` (mA, from the pressure / current command before slew and dither); setpoint `iA`..`iK0`, `iPOS`, `iPZYL` (mA, slewed, sent to the chip); measured `imA`..`imE`, `imSYS`, `imCh7`, `imPOS`, `imPZYL` (mA, the chip's average over one dither period, every 100 ms); coil resistance estimate `rA`..`rPZYL` (milliohm, 0 = not valid now); faults `fA`..`fPZYL` (bits: 1 over-current, 2 current off target (report only), 4 open load, 8 short to ground, 16 chip: over-temperature / no answer / fell to Config Mode) |
 | PHOLD | `iPHOLD` setpoint, `imPHOLD` measured (mA), `rPHOLD` (milliohm) |
 | TLE92466ED | `drvFlags0` / `drvFlags1` (FB_STAT bits 15:0 of IC10 / IC11), `tleSup` (1 IC10 / 2 IC11 not in Mission Mode, 4 VBAT, 8 VIO, 16 VDD, 32 over-temperature, 64 clock, 128 SPI error, 256 chip reset, 512 chip put back into Mission Mode), `tleVbat` (IC10's VBAT, mV), `tleTemp` (hottest chip, C), `tleComErr` (SPI errors since start) |
-| Temperatures | `atfTemp` sump, `tBoard` (board NTC when valid, else the STM32 die sensor, uncalibrated, about +-20 C), `tBoardSrc` (0 Die, 1 NTC), `lpTempRaw` pump (raw only) |
+| Temperatures | `atfTemp` oil/sump, `motTemp` motor (other TempIn pin), `atfOhm` / `motOhm`, `tBoard` (board NTC when valid, else the STM32 die sensor, uncalibrated, about +-20 C), `tBoardSrc` (0 Die, 1 NTC), `lpTempRaw` pump (raw only) |
 | Speeds | `nIn` n_t, `nOut` n_ab, `nAux` n6 (rpm), `ratio` n_t / n_ab x 1000, `slip` n_t - sync of the current gear (rpm) |
 | Gear | `giGear` (gear picked for gear-in from N; N = none or waiting), `gear`, `target`, `selGear` (ManualGear / VCU request, else the TCU target; N in P/N, R in R), `opmode`, `zkzu`, `zkab`, `engphase`, `inertia`, `drvMode`, `shiftMd` |
 | Line pressure | `pSys` requested, `pSysMeas` measured (-1: no sensor on the board) |
@@ -985,7 +985,7 @@ From the control spec §7:
 * **Q1** Lead-frame pinout and solenoid <-> pin (`330E_MECHATRONIC_PINOUT.md` §4).
 * **Q2** VFS index <-> valve (only to correlate OEM logs).
 * **Q3** Speed-sensor teeth: 60 in the firmware vs 28/40 public.
-* **Q4** ATF sensor R vs T.
+* **Q4** ATF / motor sensor R vs T: Damien measured both on 2 Dec 2026 from 6-50 C. The firmware uses those Beta fits. Values outside 6-50 C are extrapolated and provisional. Which TempIn pin is the oil sensor is still for the bench (`AtfInput`).
 * **Q5** Inverter torque-reduction interface and latency.
 * **Q6** IEP LIN frames: answered in `330E_LIN_OIL_PUMP.md` (see "LIN oil
   pump"); remaining items are listed there.
@@ -1209,8 +1209,8 @@ SPI pull-up and gap, OUT1..3, free pins. Still open:
   fitted (Bob: about 1.05 V = 1300 counts).
 * Starter lock on GpOut1 / GpOut2: which polarity does the vehicle want?
   The firmware drives the output *on* in P/N.
-* Which temperature input (TempIn1 or TempIn2, both 2.7k now) the 8HP ATF
-  sensor uses, and its type (Damien).
+* Which temperature input (TempIn1 or TempIn2, both 2.7k now) is the oil
+  sensor (`AtfInput`); the other pin is the motor temp sensor (Damien, bench).
 
 ## Licence
 

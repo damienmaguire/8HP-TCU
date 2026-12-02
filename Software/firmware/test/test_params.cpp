@@ -62,7 +62,7 @@ static double DefaultOf(const char *name) {
 }
 
 static const int kNextParamId = 274; // keep equal to param_prj.h
-static const int kNextValueId = 2192;
+static const int kNextValueId = 2195;
 
 static const int retired[] = {PARAM_RETIRED_IDS};
 
@@ -185,6 +185,7 @@ static const Frozen frozen[] = {
     {"rPOS", 2187}, {"rPZYL", 2188}, {"rPHOLD", 2189},
     // Park release timeout.
     {"parkRelTmo", 2190}, {"giGear", 2191},
+    {"motTemp", 2192}, {"motOhm", 2193}, {"motAdc", 2194},
 };
 
 static const Entry *Find(const char *name) {

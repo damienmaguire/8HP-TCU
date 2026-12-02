@@ -91,13 +91,17 @@ int32_t TempInputOhms(int32_t counts, int32_t rPullUp);
  * Clamped at the ends. */
 int32_t TempFromOhms(int32_t ohms, const int32_t *rPts, const int32_t *tPts, int n);
 
-/** ATF sump temperature (degC) from the sensor resistance, on the fixed
- * curve below (TempFromOhms: straight lines between the points, clamped
- * at the ends). PROVISIONAL: this is a generic NTC curve, not measured on
- * the 8HP sensor. Replace the points once the real sensor is measured.
- *   70 ohm = 140 C, 190 = 100 C, 450 = 70 C, 1180 = 40 C, 3800 = 10 C,
- *   26000 ohm = -30 C. */
+/** Oil (ATF) or motor temperature, degC, from the sensor resistance.
+ * Both use a 10 degC resistance table (TempFromOhms: straight lines
+ * between the points, clamped at the ends). The tables come from
+ * Damien's 2 Dec 2026 bench readings (6-50 C) fitted with a Beta model:
+ *   oil   R25 = 2199 ohm, B = 3398 K
+ *   motor R25 = 2398 ohm, B = 3868 K
+ * Entries from 10 C to 50 C are in the fitted range. Entries outside
+ * 6-50 C are extrapolated and provisional until we have colder and
+ * hotter readings. */
 int32_t AtfTempC(int32_t ohms);
+int32_t MotTempC(int32_t ohms);
 
 /** STM32F107 internal temperature sensor (ADC1_IN16), degC. Data sheet
  * typical values: V25 = 1.43 V, slope 4.3 mV/degC, T = (V25 - V) / slope
