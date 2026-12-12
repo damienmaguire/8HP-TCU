@@ -210,6 +210,12 @@ uint8_t ValveOut::CurrentCheck(int idx, uint8_t g, bool underOk) {
   } else {
     rShow[idx] = 0;
   }
+  // PZYL has the chip's own open-load check switched off (park safety), and
+  // underOk hides a low current, so an open PZYL coil would never show.
+  // Report it as open when it is asked for a steady current and almost
+  // none flows. Report only: added after PollFaults() builds its mask.
+  if (underOk && steady && set >= RCOIL_MIN_I && meas < set / 8)
+    return VALVE_F_OLF;
   return steady && err > CurrentErrLimit(set) ? VALVE_F_IERR : 0;
 }
 

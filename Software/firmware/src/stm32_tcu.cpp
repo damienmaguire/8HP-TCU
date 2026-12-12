@@ -173,6 +173,14 @@ static void SpdResetLevels() { spdScan.ResetLevels(); }
 static bool driversUp = false;
 static bool driverFault = false;
 static bool configError = false;
+// Valve fault flags seen by ANY fault poll since the last 100 ms
+// diagnosis. While a fault holds FAULTN low, the 10 ms task polls (and so
+// clears) the chip flags every 10 ms, and the 100 ms poll runs straight
+// after it. The chip needs a few ms to find an open load again, so the
+// 100 ms poll on its own sees only some of the faulty channels. Collecting
+// the flags here makes the dgX diagnosis show every fault that is really
+// there. Display only: the safe-state reaction does not use this.
+static uint8_t valveSeen[EDS_COUNT] = {0};
 
 // Latest decoded CAN1 input (canif.h; EcuType picks the protocol).
 static volatile CanRx canRx = {SEL_N, 0, 0, 0, 0, false};
@@ -1301,6 +1309,8 @@ static void Ms10Task() {
     if (f & ValveOut::CriticalMask())
       driverFault = true;
     Param::SetInt(Param::valveFault, f);
+    for (int v = 0; v < EDS_COUNT; v++)
+      valveSeen[v] |= valves.ValveFlags((EdsValve)v);
   }
 
   if (Param::GetBool(Param::CanTxEnable))
@@ -1492,6 +1502,11 @@ static void Ms100Task() {
   // stopped. If it is not reset regularly the processor restarts (about once
   // a second), so this must run every 100 ms, as on the ZombieVerter.
   iwdg_reset();
+  // Error log clock (libopeninv): Post() ignores every error while the
+  // time is 0, so without this the log and lasterr stay empty. One tick =
+  // 100 ms since power-up.
+  static uint32_t errTicks = 0;
+  ErrorMessage::SetTime(++errTicks);
   {
     const TcuOutputs &ao = tcu.Out();
     if (adapt.Dirty() && Param::GetBool(Param::AdaptEnable) && spdOut.Rpm() == 0 &&
@@ -1582,8 +1597,11 @@ static void Ms100Task() {
     // Per-channel diagnosis (diag.h) from the flags just read. The
     // reaction is the one above (pressure valve -> safe state). The V/I
     // resistance check is not fed yet (README).
+    // Flags of this poll plus any the 10 ms polls saw (valveSeen).
     for (int v = 0; v < EDS_COUNT; v++) {
-      uint8_t code = Diag::Channel(valves.ValveFlags((EdsValve)v), DIAG_OK);
+      uint8_t flags = valves.ValveFlags((EdsValve)v) | valveSeen[v];
+      valveSeen[v] = 0;
+      uint8_t code = Diag::Channel(flags, DIAG_OK);
       Param::SetInt((Param::PARAM_NUM)(Param::dgA + v), code);
     }
   }
@@ -1665,6 +1683,8 @@ static void Ms100Task() {
                 linWanted && ls.rpm > 0 ? Param::GetInt(Param::LinPumpP) : 0);
   if (linPump.Classes())
     ErrorMessage::Post(ERR_LINPUMP);
+  // Most recent error in the log, for the web interface.
+  Param::SetInt(Param::lasterr, ErrorMessage::GetLastError());
 }
 
 /// Called by libopeninv whenever a parameter changes.
