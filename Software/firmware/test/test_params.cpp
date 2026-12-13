@@ -61,7 +61,7 @@ static double DefaultOf(const char *name) {
   return -1;
 }
 
-static const int kNextParamId = 277; // keep equal to param_prj.h
+static const int kNextParamId = 278; // keep equal to param_prj.h
 static const int kNextValueId = 2201;
 
 static const int retired[] = {PARAM_RETIRED_IDS};
@@ -190,6 +190,8 @@ static const Frozen frozen[] = {
     {"TqScale", 274}, {"SlipScale", 275}, {"TqLeadMs", 276},
     {"shiftMs", 2195}, {"shiftRes", 2196}, {"slipMs", 2197},
     {"flareRpm", 2198}, {"tqLatMs", 2199}, {"mtHyd", 2200},
+    // Send rate of the mapped CAN frames (13 Dec 2026)
+    {"CanPeriod", 277},
 };
 
 static const Entry *Find(const char *name) {
@@ -279,8 +281,8 @@ static void TestFlashGuard() {
   }
   CHECK_EQ(UnknownKeys(page, 255, OurParamId), 0);
   // Can1Baud, Can2Baud, CanTimeout, CanTxEnable, CanLossTq, Can2Enable,
-  // LeverBus, StreamEnable stay parameters.
-  const int keptComm[] = {116, 119, 112, 113, 114, 163, 217, 261};
+  // LeverBus, StreamEnable, CanPeriod stay parameters.
+  const int keptComm[] = {116, 119, 112, 113, 114, 163, 217, 261, 277};
   for (int id : keptComm)
     CHECK(!Retired((uint16_t)id) && OurParamId((uint16_t)id));
   CHECK(!Retired(5) && !Retired(6));
@@ -315,6 +317,9 @@ void TestParams() {
   CHECK(DefaultOf("CanTxEnable") == 1);
   // The 0x6C0 status stream stays off.
   CHECK(DefaultOf("StreamEnable") == 0);
+  // Damien (13 Dec 2026): mapped CAN frames every 10 ms by default, for
+  // shift analysis. With an empty CAN map nothing is sent.
+  CHECK(DefaultOf("CanPeriod") == 1);
   const int n = sizeof(entries) / sizeof(entries[0]);
   CHECK(n > 100);
   int dupId = 0, dupName = 0;

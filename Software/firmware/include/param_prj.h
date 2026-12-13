@@ -27,7 +27,7 @@
    2. Temporary parameters (id = 0)
    3. Display values
  */
-// Next param id (increase when adding a new parameter!): 277
+// Next param id (increase when adding a new parameter!): 278
 // Next value id: 2201. Retired ids are never reused (test_params.cpp).
 // Retired parameter ids: once used by this firmware, now removed. A saved
 // parameter page may still hold them, so the start-up flash check
@@ -196,6 +196,10 @@
   PARAM_ENTRY(CAT_COMM, Can2Enable, ONOFF, 0, 1, 1, 163)                       \
   PARAM_ENTRY(CAT_COMM, LeverBus, LEVERBUSES, 0, 1, 0, 217)                    \
   PARAM_ENTRY(CAT_COMM, StreamEnable, ONOFF, 0, 1, 0, 261)                     \
+  /* How often frames set up in the CAN map (web interface or         */  \
+  /* openinverter-can-tool) are sent on CAN1. Same choice as          */  \
+  /* stm32-sine. Nothing is sent while the map is empty.              */  \
+  PARAM_ENTRY(CAT_COMM, CanPeriod, CANPERIODS, 0, 1, 1, 277)                  \
   PARAM_ENTRY(CAT_IO, GpOut1Func, GPOUTFUNCS, 0, 2, 0, 147)                    \
   PARAM_ENTRY(CAT_IO, GpOut2Func, GPOUTFUNCS, 0, 2, 0, 148)                    \
   PARAM_ENTRY(CAT_IO, GpPwmFreq, "Hz", 10, 20000, 200, 150)                    \
@@ -460,6 +464,10 @@
   "0=BMW_GWS, 1=Analog, 2=BMW_E65, 3=JLR_G1, 4=JLR_G2, 5=PKP2300, "            \
   "6=VCU_Frame"
 #define LEVERBUSES "0=CAN1, 1=CAN2"
+// CanPeriod: send rate of the mapped CAN frames (as stm32-sine).
+#define CANPERIODS "0=100ms, 1=10ms"
+#define CAN_PERIOD_100MS 0
+#define CAN_PERIOD_10MS 1
 #define TCCMODES "0=Simple, 1=Schedule"
 #define TQSRCS "0=CAN, 1=Model, 2=Substitute, 3=Param"
 #define DIAGCODES "0=OK, 1=Open, 2=ShortBat, 3=ShortGnd, 4=RHigh, 5=RLow"

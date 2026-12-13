@@ -17,8 +17,10 @@ SDO on top of libopencm3.
 > 0x302, on CAN1 (`CanTxEnable = 1`, Damien's OK for torque reduction over
 > CAN). 0x301 carries the torque reduction request and 0x302 the motor
 > speed request used to leave P. Set `CanTxEnable = 0` to send nothing.
-> The status stream (`StreamEnable`), lever TX, the 0x0A0 torque ceiling
-> and the CAN2 log stay off. SDO replies on CAN1 only go out when a tool asks.
+> Frames you set up in the CAN map are sent too (none by default, see
+> the CAN map note under the CAN section). The status stream (`StreamEnable`),
+> lever TX, the 0x0A0 torque ceiling and the CAN2 log stay off. SDO
+> replies on CAN1 only go out when a tool asks.
 > Immobiliser handling is out of scope.
 >
 > **Park lock:** read "Park lock safety (V5)" below before powering a car.
@@ -462,7 +464,8 @@ frame layouts below are **placeholders** until the VCU/inverter side is
 agreed (Q5). Values little endian.
 
 Communication parameters: only `Can1Baud`, `Can2Enable`, `Can2Baud`,
-`CanTxEnable`, `CanTimeout`, `CanLossTq`, `LeverBus` and `StreamEnable`.
+`CanTxEnable`, `CanTimeout`, `CanLossTq`, `LeverBus`, `StreamEnable` and
+`CanPeriod`.
 Everything else below is a fixed value in the code (`COMM_*` in
 stm32_tcu.cpp) at what the old parameter defaulted to.
 
@@ -512,6 +515,14 @@ stm32_tcu.cpp) at what the old parameter defaulted to.
 * libopeninv CAN map and SDO (node 22, fixed: `COMM_SDO_NODE_ID`, SDO
   request id 0x616) on CAN1, so
   any value can also be mapped from the web interface.
+* CAN map: frames set up in the map (web interface or
+  openinverter-can-tool `oic can`) are sent on CAN1 every 10 ms
+  (`CanPeriod` = 1, default) or every 100 ms (`CanPeriod` = 0), as in
+  stm32-sine. Only mapped ids are sent; the map is empty by default, so
+  nothing extra goes out until someone adds one. They are sent at the end
+  of the 10 ms task, after 0x301 / 0x302, and do not depend on
+  `CanTxEnable`. Up to 10 frames. Five 8-byte frames every 10 ms at
+  500 kbit/s is about 11 % bus load.
 
 ### CAN gear levers
 

@@ -30,7 +30,9 @@
  *
  * CAN1 talks to the vehicle/VCU. CAN2 is the ZombieVerter link (PB5 /
  * PB6), on by default (Can2Enable = 1). By default the only frames sent
- * are the two TCU status frames 0x301 / 0x302 on CAN1 (CanTxEnable = 1);
+ * are the two TCU status frames 0x301 / 0x302 on CAN1 (CanTxEnable = 1),
+ * plus any frames the user has set up in the CAN map (empty by default;
+ * sent on CAN1 every 10 ms, or every 100 ms with CanPeriod = 0);
  * COMM_LOG_ENABLE is false. SDO replies on CAN1 are only
  * sent when a tool asks for them. The LIN pump master (TJA1021) is off by
  * default (LinPumpEnable = 0).
@@ -138,6 +140,7 @@ extern "C" void __cxa_pure_virtual() {
 static Stm32Scheduler *scheduler;
 static CanHardware *can1;
 static CanHardware *can2;
+static CanMap *canMap; // user CAN map on CAN1 (set in main)
 static StmTleBus tleBus;
 static Tle92466 tle0(tleBus, 0); // IC10: A, B, C, D, PHOLD, PZYL
 static Tle92466 tle1(tleBus, 1); // IC11: E, LINE, PREL, TCC
@@ -1505,6 +1508,12 @@ static void Ms10Task() {
   Param::SetInt(Param::tccSlipFlt, tccSlip.Fault());
   Param::SetInt(Param::canBus, (!in.canOk ? 1 : 0) | (lever.Seen() && !lever.Valid() ? 2 : 0));
   Param::SetInt(Param::calSig, CAL_SIG16);
+  // Frames the user mapped (web interface or openinverter-can-tool), sent
+  // last so they carry this cycle's values. Only mapped ids go out; an
+  // empty map sends nothing. Send() never waits: a frame that finds the
+  // transmit boxes and queue full is dropped. Same as stm32-sine.
+  if (canMap && Param::GetInt(Param::CanPeriod) == CAN_PERIOD_10MS)
+    canMap->SendAll();
 }
 
 // 100 ms task: battery, temperatures, faults, diagnosis, slow spot values.
@@ -1700,6 +1709,9 @@ static void Ms100Task() {
     ErrorMessage::Post(ERR_LINPUMP);
   // Most recent error in the log, for the web interface.
   Param::SetInt(Param::lasterr, ErrorMessage::GetLastError());
+  // Mapped CAN frames at the slow rate (CanPeriod = 0), as the ZombieVerter.
+  if (canMap && Param::GetInt(Param::CanPeriod) == CAN_PERIOD_100MS)
+    canMap->SendAll();
 }
 
 /// Called by libopeninv whenever a parameter changes.
@@ -1797,6 +1809,7 @@ extern "C" int main(void) {
   CanSdo sdo(&c, &cm);
   sdo.SetNodeId(COMM_SDO_NODE_ID);
   TerminalCommands::SetCanMap(&cm);
+  canMap = &cm; // the 10 / 100 ms tasks send its frames (CanPeriod)
 
   BootStage(BOOT_DRIVERS);
   StartDrivers(); // speed sensor supply is always on
