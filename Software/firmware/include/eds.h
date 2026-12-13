@@ -66,7 +66,12 @@ struct EdsConfig
 {
    int32_t iMin;          // 0.1 mA, bottom "parking" current (500 = 50 mA)
    int32_t iMax;          // 0.1 mA, top current (8500 = 850 mA)
-   int32_t slewPer10ms;   // 0.1 mA per 10 ms. OEM 0.03 A per 5 ms = 600
+   /* 0.1 mA per 10 ms. Taken from OutMDth_iInGradMax_C (0.03 A per 5 ms
+    * step [I]). Ian, 13 Dec 2026: that label sits in the OEM dither module
+    * and is more likely the "large step, switch dither off" threshold than
+    * a setpoint slew limit, so this slew limit itself is [H] and may not
+    * be OEM behaviour. Kept as a soft cap until the bench says otherwise. */
+   int32_t slewPer10ms;
    bool tempCorrection;   // apply KF_KIEDSCGSTACE / KF_KIEDSCGFAACE
 };
 
@@ -84,6 +89,11 @@ public:
    /// 10 ms: move each setpoint towards its target, slew limited. PZYL
    /// is not slewed (on / off valve with a pull-in pulse).
    void Tick10ms();
+   /** Valves (bit = EdsValve, clutches A..E only) whose current may jump
+    * straight to the target this tick: the quick-fill pulse of the
+    * on-coming clutch (Damien, 13 Dec 2026, fill phase only). A 70-115 ms
+    * pulse would otherwise lose 45-50 ms to the slew limit. */
+   void SetFastMask(uint8_t m) { fastMask = m & 0x1F; }
 
    /// Current to send to the driver for a valve, 0.1 mA (the chip adds
    /// the dither).
@@ -93,6 +103,9 @@ public:
    int32_t Target(EdsValve v) const { return target[v]; }
 
    /** Drop every valve to 0 A at once (no slew). 0 A = 6th gear limp.
+    * POS is left alone too: in the safe state the caller keeps it on while
+    * the car moves (Tcu::PosOutput), so the limp gear really is 6th; it
+    * follows its command without slew there.
     * SAFETY: PZYL is left alone. It keeps whatever the caller sets with
     * SetCurrent(EDS_PZYL, ...), which in the safe state comes from the
     * park-lock rule (parksafe.h), so the park lock cannot drop in while
@@ -119,6 +132,7 @@ private:
    int32_t target[EDS_COUNT];
    int32_t setpoint[EDS_COUNT];
    bool safe;
+   uint8_t fastMask;
 };
 
 #endif // EDS_H

@@ -48,6 +48,10 @@ Tcu::Tcu()
   out.safeOutputs = true;
   out.tSyn = SAS_TSYN_NONE;
   out.parkState = PARK_UNHELD;
+  for (int c = 0; c < CL_COUNT; c++)
+    drainLeft[c] = 0;
+  heldTarget = 0;
+  heldLeft = 0;
 }
 
 // Current the driver will get for a clutch pressure (for the interlock).
@@ -59,7 +63,10 @@ int32_t Tcu::CommandCurrent(int cl, int32_t p, int32_t temp) const {
 // Go to the safe state: all coils off. The hydraulics then hold the limp gear
 // (6th with full line pressure when moving). Only the first fault is kept.
 void Tcu::ForceSafe(TcuFault f) {
+  if (out.mode == TCU_SHIFT)
+    out.shiftRes = SHIFTRES_SAFE;
   sas.Abort();
+  out.fastMask = 0;
   engage.Abort();
   out.mode = TCU_SAFE;
   if (out.fault == TF_NONE)
@@ -386,16 +393,23 @@ void Tcu::Ch7(const TcuInputs &in) {
 }
 
 // Start a shift to the next gear, or hold if the pair has no calibration.
-void Tcu::StartShift(const TcuInputs &in, int next) {
+// Returns 0, or the ms still to wait when the shift had to wait for a
+// clutch to drain.
+int32_t Tcu::StartShift(const TcuInputs &in, int next) {
   int off, on;
   if (!Gears::SingleSwap(out.gear, next, off, on))
-    return;
+    return 0;
+  // The on-coming clutch was released moments ago and is still draining
+  // (KF_TENTLEER): wait for it rather than fill it on top of that.
+  if (drainLeft[on] > 0)
+    return drainLeft[on];
   SasInputs s = MakeSasInputs(in);
   int from = out.gear;
   out.target = (uint8_t)next;
   s.ndSyn = in.n_t - Gears::SyncSpeed(next, in.n_ab);
   if (sas.Start(from, next, off, on, cfg.sas, s))
     out.mode = TCU_SHIFT;
+  return 0;
 }
 
 // The TCU mode machine, every 10 ms (safety checks first, outputs last).
@@ -408,6 +422,9 @@ void Tcu::Tick10ms(const TcuInputs &in) {
   dntFilt = Pt1(dntFilt, (in.n_t - lastNt) * (1000 / TCU_TICK_MS),
                 cfg.dntTauMs / TCU_TICK_MS + 1);
   lastNt = in.n_t;
+  for (int c = 0; c < CL_COUNT; c++)
+    if (drainLeft[c] > 0)
+      drainLeft[c] -= TCU_TICK_MS;
 
   // ---- Faults -------------------------------------------------------
   // In plain words: a bad configuration, a valve driver fault, low battery
@@ -444,6 +461,7 @@ void Tcu::Tick10ms(const TcuInputs &in) {
       out.mode = TCU_NEUTRAL;
       out.gear = out.target = GEAR_N;
     }
+    PosOutput(in);
     return;
   }
 
@@ -668,15 +686,26 @@ void Tcu::Tick10ms(const TcuInputs &in) {
     HoldGear(out.gear);
     allowed = Gears::ClutchMask(out.gear);
     int tgt = ChooseTarget(in, manual);
+    // A tip that had to wait for a clutch to drain is carried out now.
+    if (heldLeft > 0) {
+      heldLeft -= TCU_TICK_MS;
+      if (tgt == out.gear && manual)
+        tgt = heldTarget;
+    }
     out.target = (uint8_t)tgt;
     // Shifts need the VCU frames, except the downshifts COMM_CANLOSS_MODE = hold
     // makes as the car slows.
     if (tgt != out.gear && (in.canOk || (canHold && tgt < out.gear)) &&
         in.speedsValid) {
       int next = Gears::NextStep(out.gear, tgt);
-      StartShift(in, next);
-      if (out.mode == TCU_SHIFT)
+      int32_t wait = StartShift(in, next);
+      if (out.mode == TCU_SHIFT) {
         allowed = Gears::ClutchMask(sas.From()) | Gears::ClutchMask(sas.To());
+        heldLeft = 0;
+      } else if (wait > 0 && manual && heldLeft <= 0) {
+        heldTarget = tgt;
+        heldLeft = wait < TIP_HOLD_MAX_MS ? wait + TCU_TICK_MS : TIP_HOLD_MAX_MS;
+      }
     }
     break;
   }
@@ -697,34 +726,67 @@ void Tcu::Tick10ms(const TcuInputs &in) {
       allowed = CLUTCH_BIT(CL_B);
     } else {
       SasInputs s = MakeSasInputs(in);
-      sas.Tick(s);
-      const SasOutputs &so = sas.Out();
-      HoldGear(sas.From());
-      out.p[sas.OffClutch()] = so.pKab;
-      out.p[sas.OnClutch()] = so.pKzu;
-      allowed = Gears::ClutchMask(sas.From()) | Gears::ClutchMask(sas.To());
-      minLine = so.pSysMin;
-      out.zKzu = so.zKzu;
-      out.zKab = so.zKab;
-      out.inertia = so.inertia;
-      out.gls = so.gls;
-      int32_t tq = so.tqDelta;
-      if (cfg.tqInterv == 0 || (cfg.tqInterv == 1 && !sas.IsUpshift()))
-        tq = 0;
-      shiftTq = tq;
-      tqRamp = tq; // ramped out from here if the shift ends now
-      tqRampStep = 0;
-      if (so.done) {
-        out.gear = (uint8_t)sas.To();
-        out.mode = TCU_DRIVE;
-        HoldGear(out.gear);
+      /* Soft aborts (proposal section 8). The speed sensors stopped
+       * working, or the input speed flared well past its sync speed:
+       *  - torque has not started to move yet: go BACK to the old gear
+       *    (off-going clutch to full, on-coming drained), which is still
+       *    holding the drive;
+       *  - torque is already moving: go FORWARD into the new gear, as the
+       *    OEM timeout does, because going back would drop the drive.
+       * Hard faults (driver, interlock, battery, config) still go to the
+       * safe state as before. */
+      bool implausible = !in.speedsValid || sas.Out().flareRpm > SHIFT_ABORT_FLARE_RPM;
+      if (implausible && !sas.TransferStarted()) {
+        EndShiftAbortBack(in);
         allowed = Gears::ClutchMask(out.gear);
-        int steps = cfg.tqRampMs / TCU_TICK_MS;
-        tqRampStep = steps > 0 ? (tqRamp + (tqRamp > 0 ? steps - 1 : -(steps - 1))) / steps : tqRamp;
+      } else {
+        if (implausible && !sas.Out().timedOut) {
+          sas.AbortForward();
+          out.shiftRes = SHIFTRES_FORWARD;
+        }
+        sas.Tick(s);
+        const SasOutputs &so = sas.Out();
+        HoldGear(sas.From());
+        out.p[sas.OffClutch()] = so.pKab;
+        out.p[sas.OnClutch()] = so.pKzu;
+        allowed = Gears::ClutchMask(sas.From()) | Gears::ClutchMask(sas.To());
+        minLine = so.pSysMin;
+        out.zKzu = so.zKzu;
+        out.zKab = so.zKab;
+        out.inertia = so.inertia;
+        out.gls = so.gls;
+        int32_t tq = so.tqDelta;
+        if (cfg.tqInterv == 0 || (cfg.tqInterv == 1 && !sas.IsUpshift()))
+          tq = 0;
+        // VCU frames (0x300) lost mid-shift: finish the shift, ask for nothing.
+        if (!in.canOk)
+          tq = 0;
+        out.fastMask = so.fastFill ? CLUTCH_BIT(sas.OnClutch()) : 0;
+        out.shiftMs = so.shiftMs;
+        out.slipMs = so.slipMs;
+        out.flareRpm = so.flareRpm;
+        out.mtHyd = so.mtHyd;
+        shiftTq = tq;
+        tqRamp = tq; // ramped out from here if the shift ends now
+        tqRampStep = 0;
+        if (so.done) {
+          if (out.shiftRes != SHIFTRES_FORWARD)
+            out.shiftRes = so.timedOut ? SHIFTRES_TIMEOUT : SHIFTRES_OK;
+          // The off-going clutch now drains (KF_TENTLEER lockout).
+          drainLeft[sas.OffClutch()] = DrainMs(sas.OffClutch(), in);
+          out.fastMask = 0;
+          out.gear = (uint8_t)sas.To();
+          out.mode = TCU_DRIVE;
+          HoldGear(out.gear);
+          allowed = Gears::ClutchMask(out.gear);
+          int steps = cfg.tqRampMs / TCU_TICK_MS;
+          tqRampStep = steps > 0 ? (tqRamp + (tqRamp > 0 ? steps - 1 : -(steps - 1))) / steps : tqRamp;
+        }
       }
     }
   }
   if (out.mode != TCU_SHIFT) {
+    out.fastMask = 0;
     out.inertia = false;
     out.zKzu = 0;
     out.zKab = 0;
@@ -774,6 +836,59 @@ void Tcu::Tick10ms(const TcuInputs &in) {
   out.applied = Interlock::AppliedMask(il);
   if (r != IL_OK)
     ForceSafe(TF_INTERLOCK);
+  PosOutput(in);
+  tqLat.Tick(out.tqDelta, in.m_t, TCU_TICK_MS);
+  out.tqLatMs = tqLat.Result();
+}
+
+/* Abort back: the shift stops, the old gear's clutches go back to full
+ * (HoldGear), the on-coming clutch is drained and may not be re-filled
+ * until KF_TENTLEER has passed. Torque request ramps out as usual. */
+void Tcu::EndShiftAbortBack(const TcuInputs &in) {
+  int on = sas.OnClutch();
+  int from = sas.From();
+  sas.Abort();
+  out.shiftRes = SHIFTRES_BACK;
+  out.fastMask = 0;
+  drainLeft[on] = DrainMs(on, in);
+  out.mode = TCU_DRIVE;
+  out.gear = out.target = (uint8_t)from;
+  HoldGear(from);
+  int steps = cfg.tqRampMs / TCU_TICK_MS;
+  tqRampStep = steps > 0 ? (tqRamp + (tqRamp > 0 ? steps - 1 : -(steps - 1))) / steps : tqRamp;
+}
+
+// Drain time of a clutch, ms (KF_TENTLEER_x over ATF temperature; its
+// second axis has no input quantity in the export and every row is the
+// same, so it is read at 0). 330e: 9 s at -40 C, 350-400 ms warm.
+int32_t Tcu::DrainMs(int clutch, const TcuInputs &in) const {
+  if (clutch < 0 || clutch >= CL_COUNT)
+    return 0;
+  return Cal::Map(Cal::Clutch()[clutch].tentleer, in.temp, 0);
+}
+
+/* POS valve rule (Damien, 13 Dec 2026; his 2 Dec bench: POS on with C/D/E
+ * unpowered locks 6th, POS off blocks the clutch feeds):
+ *  - on whenever a gear is being engaged, held or shifted;
+ *  - in the SAFE state it stays on while the output shaft turns (or its
+ *    speed is not known), so the limp gear is 6th as the README describes,
+ *    and drops once the car has stopped; once off it stays off;
+ *  - off in P, N and INIT.
+ * Like the park-lock rule, a fault can never switch it off mid-drive. */
+void Tcu::PosOutput(const TcuInputs &in) {
+  switch (out.mode) {
+  case TCU_ENGAGE:
+  case TCU_DRIVE:
+  case TCU_SHIFT:
+    out.posOn = true;
+    break;
+  case TCU_SAFE:
+    out.posOn = out.posOn && (!in.speedsValid || in.n_ab >= POS_HOLD_NAB_RPM);
+    break;
+  default:
+    out.posOn = false;
+    break;
+  }
 }
 
 // Allow an output on for at most maxMs per request (see tcu.h).

@@ -271,7 +271,37 @@ struct TcuOutputs
    bool inertia;        // the running shift is in its inertia phase
    uint8_t parkState;   // ParkState
    bool tccLocked;      // TCC lock-up commanded closed
+   /* POS valve on. On in gear-in, drive and shifts; in the safe state it
+    * STAYS on while the car moves (Damien, 13 Dec 2026: the limp gear is
+    * 6th, which needs POS) and drops once the car has stopped. */
+   bool posOn;
+   uint8_t fastMask;    // CLUTCH_BIT of a clutch in its quick fill (no slew)
+   uint8_t shiftRes;    // ShiftResult of the last shift
+   int32_t shiftMs;     // ms into the running (or last) shift
+   int32_t slipMs;      // measured slip time of the last shift, ms
+   int32_t flareRpm;    // input-speed overshoot of the last shift, rpm
+   int32_t mtHyd;       // torque latched for the maps of the last shift, Nm
+   int32_t tqLatMs;     // measured torque request -> motor response delay, ms
 };
+
+/// How the last shift ended (spot value shiftRes).
+enum ShiftResult
+{
+   SHIFTRES_OK = 0,       // finished normally
+   SHIFTRES_TIMEOUT = 1,  // ran past KL_TMAXCG, finished by the timeout ramp
+   SHIFTRES_BACK = 2,     // aborted back to the old gear (before torque transfer)
+   SHIFTRES_FORWARD = 3,  // aborted forward into the new gear (after it)
+   SHIFTRES_SAFE = 4,     // a hard fault put the TCU into the safe state
+};
+
+/* Soft abort limits [Sam]. A shift is aborted when the speed sensors stop
+ * working or the input speed flares more than this past its sync speed.
+ * Ian's adaptation tolerates 150-175 rpm of flare before it corrects;
+ * twice that is clearly wrong. Below the POS hold speed (output rpm) the
+ * car counts as stopped for the POS rule in the safe state (the same 50
+ * rpm the park-hold rule uses). */
+#define SHIFT_ABORT_FLARE_RPM 350
+#define POS_HOLD_NAB_RPM 50
 
 /// One energise of an output never lasts longer than maxMs: after that it
 /// is switched off and stays off until the request goes away and comes
@@ -343,7 +373,10 @@ private:
    void ParkOutputs(const TcuInputs &in);
    void Ch7(const TcuInputs &in);
    bool PressureSource(const TcuInputs &in) const;
-   void StartShift(const TcuInputs &in, int next);
+   int32_t StartShift(const TcuInputs &in, int next);
+   void EndShiftAbortBack(const TcuInputs &in);
+   void PosOutput(const TcuInputs &in);
+   int32_t DrainMs(int clutch, const TcuInputs &in) const;
    SasInputs MakeSasInputs(const TcuInputs &in);
    bool GearPlausible(const TcuInputs &in, int gear) const;
    int GearInGear(const TcuInputs &in, int wantDir) const;
@@ -370,6 +403,17 @@ private:
    bool revRoll;       // R was engaged and the car has not stopped since
    bool tccLocked;
    Tcc tccCtl;         // scheduled lock-up control (TccMode = Schedule)
+   /* Drain lockout (KF_TENTLEER): ms until each clutch has drained after
+    * it was released. A shift that would re-apply a clutch still draining
+    * waits, so it is not filled on top of the oil that is leaving. */
+   int32_t drainLeft[CL_COUNT];
+   TqLatency tqLat;    // measures the torque request -> response delay
+   int heldTarget;     // a tip that had to wait for a clutch to drain
+   int32_t heldLeft;   // how much longer that tip is kept, ms
 };
+
+/* A manual tip that arrives while the clutch it needs is still draining
+ * is kept this long (ms) and then carried out, rather than lost. [Sam] */
+#define TIP_HOLD_MAX_MS 500
 
 #endif // TCU_H

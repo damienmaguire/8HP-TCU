@@ -17,7 +17,11 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "cal_330e.h"
+#include "calset.h"
+#include "caltypes.h"
 #include "gears.h"
+#include "start_values.h"
+#include "tqshape.h"
 #include "sas.h"
 #include "test.h"
 #include <vector>
@@ -35,6 +39,17 @@ struct ShiftRun {
   bool coast = false;
   int kzuAtKabEnd = -1;    // on-coming state when the off-going let go
   bool kabDroppedEarly = false; // off-going at 0 while on-coming still fills
+  // Added 13 Dec 2026 (torque shaping, diagnostics)
+  std::vector<int32_t> tq;   // torque request every tick
+  int inertiaAt = -1;        // ms the input speed started to move
+  int syncAtMs = -1;         // ms the input speed reached the new sync
+  int transferAt = -1;       // ms TransferStarted() first said yes
+  int fastFillMs = 0;        // ms the quick-fill flag was set
+  int fastFillLast = -1;     // last ms the quick-fill flag was set
+  int fillEndMs = -1;        // ms the on-coming clutch left its fill states
+  int32_t slipMs = 0, flareRpm = 0, shiftMs = 0, mtHyd = 0;
+  int32_t tqMax = -32768, tqMin = 32767;
+  int32_t sumKzu = 0;        // sum of on-coming pressure, to compare runs
 };
 
 static void Push(std::vector<int> &v, int s) {
@@ -48,11 +63,15 @@ static SasConfig Cfg() {
   c.syncBand = 30;
   c.glsGainPct = 100;
   c.rampMaxDownMs = 1000;
+  c.slipPct = 100;      // SlipScale default
+  c.tq.scalePct = 100;  // TqScale default
+  c.tq.leadMs = 0;      // TqLeadMs default
   return c;
 }
 
 static ShiftRun Run(int from, int to, int32_t m_t, bool plantMoves,
-                    int32_t rate = 3000 /* rpm/s */) {
+                    int32_t rate = 3000 /* rpm/s */,
+                    const SasConfig &cfg = Cfg()) {
   const int32_t nab = 1000;
   int32_t nt = Gears::SyncSpeed(from, nab);
   int32_t target = Gears::SyncSpeed(to, nab);
@@ -75,7 +94,7 @@ static ShiftRun Run(int from, int to, int32_t m_t, bool plantMoves,
                                   : SAS_TSYN_NONE;
     return in;
   };
-  CHECK(s.Start(from, to, off, on, Cfg(), inputs()));
+  CHECK(s.Start(from, to, off, on, cfg, inputs()));
   r.coast = s.IsCoast();
   int syncAt = -1;
   for (int i = 0; i < 1000 && s.Active(); i++) {
@@ -90,11 +109,31 @@ static ShiftRun Run(int from, int to, int32_t m_t, bool plantMoves,
       r.maxKzu = o.pKzu;
     if (o.tqDelta != 0)
       r.sawTq = true;
+    r.tq.push_back(o.tqDelta);
+    if (o.tqDelta > r.tqMax)
+      r.tqMax = o.tqDelta;
+    if (o.tqDelta < r.tqMin)
+      r.tqMin = o.tqDelta;
+    r.sumKzu += o.pKzu;
+    if (o.fastFill) {
+      r.fastFillMs += 10;
+      r.fastFillLast = r.ms;
+    }
+    if (r.fillEndMs < 0 && o.zKzu != KZU_WAIT && o.zKzu != KZU_QUICK_FILL &&
+        o.zKzu != KZU_FILL_EQ_UP && o.zKzu != KZU_FILL_EQ_DOWN && o.zKzu != KZU_IDLE)
+      r.fillEndMs = r.ms;
+    if (r.transferAt < 0 && s.TransferStarted())
+      r.transferAt = r.ms;
     // Once the speed change has started it carries on to the new sync.
     if (plantMoves && o.inertia)
       moving = true;
-    if (nt == target)
+    if (moving && r.inertiaAt < 0)
+      r.inertiaAt = r.ms;
+    if (nt == target) {
+      if (moving && r.syncAtMs < 0)
+        r.syncAtMs = r.ms;
       moving = false;
+    }
     if (moving) {
       int32_t step = rate / 100;
       if (nt < target)
@@ -128,7 +167,253 @@ static ShiftRun Run(int from, int to, int32_t m_t, bool plantMoves,
     r.syncToIdleMs = r.ms - syncAt;
   r.done = s.Out().done;
   r.timedOut = s.Out().timedOut;
+  r.slipMs = s.Out().slipMs;
+  r.flareRpm = s.Out().flareRpm;
+  r.shiftMs = s.Out().shiftMs;
+  r.mtHyd = s.Out().mtHyd;
   return r;
+}
+
+static void PrintRun(const char *what, int from, int to, const ShiftRun &r) {
+  printf("%s %d%d ms=%d kzu:", what, from, to, r.ms);
+  for (int v : r.kzu) printf(" %d", v);
+  printf(" kab:");
+  for (int v : r.kab) printf(" %d", v);
+  int first = -1, last = -1;
+  for (size_t i = 0; i < r.tq.size(); i++)
+    if (r.tq[i] != 0) { if (first < 0) first = (int)i * 10; last = (int)i * 10; }
+  printf(" tq[%d..%d] %d-%d inertia=%d sync=%d transfer=%d fill=%d ff=%d slip=%d flare=%d\n",
+         r.tqMin, r.tqMax, first, last, r.inertiaAt, r.syncAtMs, r.transferAt, r.fillEndMs,
+         r.fastFillMs, r.slipMs, r.flareRpm);
+}
+
+/* ---- Added 13 Dec 2026: shift logic changes ------------------------ */
+
+static bool Seq(const std::vector<int> &got, std::initializer_list<int> want);
+
+/* Golden traces: every one of the 14 single-step shifts at 150 Nm on the
+ * 330e EV set (DriveMode Normal) goes through the OEM state sequence and
+ * takes the time recorded here (host model: output 1000 rpm, input speed
+ * moving at 3000 rpm/s). If a calibration change moves these on purpose,
+ * re-record them (DumpSasRuns prints them). */
+static void TestGoldenTraces() {
+  static const int upMs[7] = {1910, 1750, 1390, 1360, 1240, 1090, 1060};
+  static const int dnMs[7] = {1200, 980, 540, 480, 490, 420, 560};
+  for (int g = 1; g < 8; g++) {
+    ShiftRun u = Run(g, g + 1, 150, true);
+    CHECK(u.done && !u.timedOut);
+    CHECK(Seq(u.kzu, {2, 4, 9, 10, 13, 0}));
+    CHECK(Seq(u.kab, {2, 3, 4, 9, 16}));
+    CHECK(u.ms >= upMs[g - 1] - 10 && u.ms <= upMs[g - 1] + 10);
+    ShiftRun d = Run(g + 1, g, 150, true);
+    CHECK(d.done && !d.timedOut);
+    CHECK(Seq(d.kzu, {2, 5, 9, 12, 18, 0}));
+    // 5->4 and up start with the KAB delay (T_VKABRS > 0)
+    if (g >= 4)
+      CHECK(Seq(d.kab, {1, 10, 11, 12, 13, 14, 15, 16}));
+    else
+      CHECK(Seq(d.kab, {10, 11, 12, 13, 14, 15, 16}));
+    CHECK(d.ms >= dnMs[g - 1] - 10 && d.ms <= dnMs[g - 1] + 10);
+    // Diagnostics: slip time = start of the speed change to sync
+    CHECK(u.slipMs > 0 && u.slipMs <= u.syncAtMs - u.inertiaAt + 10);
+    CHECK_EQ(u.mtHyd, 150);
+    CHECK_EQ(u.flareRpm, 0); // the model never overshoots
+  }
+}
+
+static int FirstTq(const ShiftRun &r) {
+  for (size_t i = 0; i < r.tq.size(); i++)
+    if (r.tq[i] != 0)
+      return (int)i * 10;
+  return -1;
+}
+
+static int LastPositiveTq(const ShiftRun &r) {
+  int last = -1;
+  for (size_t i = 0; i < r.tq.size(); i++)
+    if (r.tq[i] > 0)
+      last = (int)i * 10;
+  return last;
+}
+
+/* Torque request envelope (tqshape). */
+static void TestTqEnvelope() {
+  SasConfig c = Cfg();
+  // Power-on upshift 1->2: a cut (never an add) that starts around the
+  // start of the ratio change (KF_TVMEA reference [I]; F11: the cut leads
+  // the ratio change by a median 31 ms) and is gone by sync + T_RAMEE.
+  ShiftRun u = Run(1, 2, 150, true);
+  CHECK(u.tqMin < 0);
+  CHECK(u.tqMax <= 0);
+  int first = FirstTq(u);
+  CHECK(first >= u.inertiaAt - 100 && first <= u.inertiaAt + 30);
+  int last = 0;
+  for (size_t i = 0; i < u.tq.size(); i++)
+    if (u.tq[i] != 0)
+      last = (int)i * 10;
+  CHECK(last <= u.syncAtMs + Cal::Up()[0].t_ramee + 20);
+
+  // TqLeadMs moves the start: +50 ms earlier, -30 ms later.
+  c.tq.leadMs = 50;
+  CHECK_EQ(FirstTq(Run(1, 2, 150, true, 3000, c)), first - 50);
+  c.tq.leadMs = -30;
+  CHECK_EQ(FirstTq(Run(1, 2, 150, true, 3000, c)), first + 30);
+  c.tq.leadMs = 0;
+
+  // TqScale: 0 = no request at all, 50 % = half the cut.
+  c.tq.scalePct = 0;
+  ShiftRun z = Run(1, 2, 150, true, 3000, c);
+  CHECK(!z.sawTq);
+  c.tq.scalePct = 50;
+  ShiftRun h = Run(1, 2, 150, true, 3000, c);
+  CHECK(h.tqMin * 2 >= u.tqMin - 2 && h.tqMin * 2 <= u.tqMin + 2);
+  c.tq.scalePct = 100;
+
+  // Coast upshifts never ask for positive torque; nothing anywhere asks
+  // for more than +25 Nm, even at TqScale 150 %.
+  SasConfig big = Cfg();
+  big.tq.scalePct = 150;
+  int32_t worst = -32768;
+  for (int g = 1; g < 8; g++) {
+    ShiftRun cu = Run(g, g + 1, -30, true, 3000, big);
+    CHECK(cu.tqMax <= 0);
+    int32_t mts[3] = {-30, 50, 150};
+    for (int32_t mt : mts) {
+      ShiftRun dn = Run(g + 1, g, mt, true, 3000, big);
+      if (dn.tqMax > worst)
+        worst = dn.tqMax;
+      // A downshift add ends before sync (KF_TSYNNTKFMTMEHAUPTE).
+      if (dn.syncAtMs > 0)
+        CHECK(LastPositiveTq(dn) < dn.syncAtMs);
+    }
+    ShiftRun up = Run(g, g + 1, 300, true, 3000, big);
+    if (up.tqMax > worst)
+      worst = up.tqMax;
+  }
+  CHECK(worst <= TQ_POS_CAP_NM);
+  CHECK_EQ(Run(2, 1, -30, true, 3000, big).tqMax, TQ_POS_CAP_NM); // the cap bites
+  // A power-on downshift 2->1 asks for an add, then the KF_MENACH dip.
+  ShiftRun d21 = Run(2, 1, 150, true);
+  CHECK(d21.tqMax > 0 && d21.tqMin < 0);
+}
+
+/* Quick fill skips the slew limit only while the clutch is filling. */
+static void TestFastFill() {
+  for (int g = 1; g < 8; g++) {
+    for (int dir = 0; dir < 2; dir++) {
+      ShiftRun r = dir ? Run(g + 1, g, 150, true) : Run(g, g + 1, 150, true);
+      CHECK(r.fastFillMs > 0);
+      CHECK(r.fillEndMs > 0 && r.fastFillLast < r.fillEndMs);
+    }
+  }
+}
+
+/* SlipScale stretches or shortens the slip-time target (KF_WTSGLS), so the
+ * on-coming pressure trace changes; the shift still finishes. */
+static void TestSlipScale() {
+  SasConfig c = Cfg();
+  ShiftRun n = Run(1, 2, 150, true, 3000, c);
+  c.slipPct = 200;
+  ShiftRun slow = Run(1, 2, 150, true, 3000, c);
+  c.slipPct = 50;
+  ShiftRun quick = Run(1, 2, 150, true, 3000, c);
+  CHECK(slow.done && quick.done && !slow.timedOut && !quick.timedOut);
+  CHECK(slow.sumKzu != n.sumKzu);
+  CHECK(quick.sumKzu != n.sumKzu);
+}
+
+/* Aborts: back (before torque transfer) stops at once with nothing asked;
+ * forward (after) runs the timeout ramp into the new gear. */
+static void TestAborts() {
+  int off, on;
+  Gears::SingleSwap(1, 2, off, on);
+  SasInputs in = {};
+  in.m_t = 150;
+  in.n_t = Gears::SyncSpeed(1, 1000);
+  in.n_mot = in.n_t;
+  in.temp = 60;
+  in.ndSyn = in.n_t - Gears::SyncSpeed(2, 1000);
+  in.tSyn = SAS_TSYN_NONE;
+  SasShift s;
+  CHECK(s.Start(1, 2, off, on, Cfg(), in));
+  CHECK(!s.TransferStarted());
+  CHECK(s.Out().fastFill);
+  s.Tick(in);
+  s.Abort();
+  CHECK(!s.Active());
+  CHECK(!s.Out().fastFill);
+  CHECK_EQ(s.Out().tqDelta, 0);
+
+  CHECK(s.Start(1, 2, off, on, Cfg(), in));
+  int n = 0;
+  while (!s.TransferStarted() && n++ < 200)
+    s.Tick(in);
+  CHECK(s.TransferStarted());
+  s.AbortForward();
+  for (n = 0; n < 300 && s.Active(); n++)
+    s.Tick(in);
+  CHECK(!s.Active());
+  CHECK(s.Out().done && s.Out().timedOut);
+  CHECK_EQ(s.Out().pKzu, 12750); // on-coming clutch closed
+}
+
+/* gen_cal.py output against Ian's per-shift starting values (CSV): the
+ * firmware's own lookups on the generated tables must give his numbers
+ * (to 2 units of the stored integer: ms, Nm, mbar, mbar/s). */
+static void TestStartValues() {
+  int bad = 0;
+  for (const StartMapRow &r : startMaps) {
+    int32_t got = Cal::Map(*r.m, r.x, r.y);
+    if (got < r.want - 2 || got > r.want + 2) {
+      if (bad++ < 5)
+        printf("  map row %d: got %d want %d\n", (int)(&r - startMaps), got, r.want);
+    }
+  }
+  for (const StartCurveRow &r : startCurves) {
+    int32_t got = Cal::Curve(*r.c, r.x);
+    if (got < r.want - 2 || got > r.want + 2) {
+      if (bad++ < 5)
+        printf("  curve row %d: got %d want %d\n", (int)(&r - startCurves), got, r.want);
+    }
+  }
+  CHECK_EQ(bad, 0);
+  CHECK(sizeof(startMaps) / sizeof(startMaps[0]) > 500);
+  CHECK(sizeof(startCurves) / sizeof(startCurves[0]) > 300);
+}
+
+/* EV set: the EV labels come from their own _EL tables (their values are
+ * checked against Ian's CSV in TestStartValues), everything else is the
+ * very same Normal table, not a copy. Some _EL tables hold the same numbers
+ * as Normal, and gen_cal stores those once, so only "some differ" is
+ * checked for the EV labels. */
+static void TestEvSet() {
+  int upDiffer = 0, dnDiffer = 0;
+  for (int i = 0; i < CAL_NUM_PAIRS; i++) {
+    const UpShiftCal &e = calUpEv[i], &n = calUp[i];
+    upDiffer += (e.wtsgls.z != n.wtsgls.z) + (e.mehaupt.z != n.mehaupt.z) +
+                (e.tvmea.z != n.tvmea.z);
+    CHECK(e.pkzu.z == n.pkzu.z && e.pofmtn.z == n.pofmtn.z &&
+          e.pkab.z == n.pkab.z && e.tfcgnt.z == n.tfcgnt.z);
+    CHECK(e.pgofmt.y == n.pgofmt.y && e.pokzuflare.y == n.pokzuflare.y);
+    CHECK(e.pofmtcg.z == n.pofmtcg.z && e.t_fmehauptposa == n.t_fmehauptposa);
+    const DownShiftCal &de = calDownEv[i], &dn = calDown[i];
+    dnDiffer += (de.wtsgls.z != dn.wtsgls.z) + (de.mehaupt.z != dn.mehaupt.z) +
+                (de.menach.z != dn.menach.z);
+    CHECK(de.pkzu.z == dn.pkzu.z && de.pkab.z == dn.pkab.z);
+    CHECK(de.pgokzu.y == dn.pgokzu.y && de.fmenache.y == dn.fmenache.y);
+  }
+  CHECK(upDiffer > 7);
+  CHECK(dnDiffer > 7);
+  CHECK(CAL_EV_LABELS > 40);
+}
+
+void DumpSasRuns() {
+  for (int g = 1; g < 8; g++) {
+    PrintRun("up", g, g + 1, Run(g, g + 1, 150, true));
+    PrintRun("dn", g + 1, g, Run(g + 1, g, 150, true));
+    PrintRun("upC", g, g + 1, Run(g, g + 1, -30, true));
+    PrintRun("dnC", g + 1, g, Run(g + 1, g, -30, true));
+  }
 }
 
 static bool Seq(const std::vector<int> &got, std::initializer_list<int> want) {
@@ -360,4 +645,11 @@ void TestSas() {
   TestOverlap();
   TestTimeout();
   TestRejects();
+  TestGoldenTraces();
+  TestTqEnvelope();
+  TestFastFill();
+  TestSlipScale();
+  TestAborts();
+  TestStartValues();
+  TestEvSet();
 }

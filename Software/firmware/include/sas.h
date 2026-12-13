@@ -21,6 +21,7 @@
 
 #include <stdint.h>
 #include "caltypes.h"
+#include "tqshape.h"
 
 /* Shift sequencer ("SAS" in the ZF firmware): the off-going (KAB) and
  * on-coming (KZU) clutch phase machines for one single-swap shift.
@@ -118,6 +119,10 @@ struct SasConfig
     * fill pressure KL_PFCG of the on-coming clutch (adapt.h). nullptr or
     * 0 = none. The array must outlive the shift (the glue keeps it). */
    const int16_t *fillOfs;
+   /* SlipScale: scale on the OEM target slip time KF_WTSGLS, % (100 or 0
+    * = as calibrated; more = a slower, gentler speed change). */
+   int32_t slipPct;
+   TqShapeConfig tq;    // torque request shaping (tqshape.h)
 };
 
 struct SasOutputs
@@ -131,7 +136,16 @@ struct SasOutputs
    uint8_t zKab;      // KAB state (OEM numbering)
    bool inertia;      // inertia (speed change) phase is running
    bool done;         // both clutches finished: the new gear is in
-   bool timedOut;     // shift ran past KL_TMAXCG
+   bool timedOut;     // shift ran past KL_TMAXCG (or was aborted forward)
+   /* The on-coming clutch is in its quick-fill pulse (or the first step
+    * after it): the EDS layer may skip its slew limit for this valve so
+    * the short pulse is not smeared (Damien, 13 Dec 2026). */
+   bool fastFill;
+   // Diagnostics (spot values)
+   int32_t shiftMs;   // ms since the shift started
+   int32_t slipMs;    // measured slip time: inertia start to sync, ms (0 = not yet)
+   int32_t flareRpm;  // biggest input-speed overshoot so far, rpm (see sas.cpp)
+   int32_t mtHyd;     // input torque latched at the start, used for the maps, Nm
 };
 
 class SasShift
@@ -152,7 +166,18 @@ public:
    /// Run one 10 ms step.
    void Tick(const SasInputs &in);
    /// Abort: both outputs go to idle. The caller decides the safe state.
+   /// Used for "abort back": the caller puts the old gear back on.
    void Abort();
+   /** Abort forward: finish into the new gear the way the OEM timeout
+    * does (on-coming clutch ramped to full, off-going vented). Used once
+    * torque has started to move to the new clutch, when going back would
+    * drop the drive. */
+   void AbortForward();
+   /** True once the torque has started to move to the on-coming clutch:
+    * upshift = its ramp 1 has begun; downshift = the off-going clutch has
+    * started to let go (its ramp to slip pressure). Before that an abort
+    * can safely go back to the old gear. */
+   bool TransferStarted() const;
 
    bool Active() const { return active; }
    bool IsUpshift() const { return up; }
@@ -170,6 +195,7 @@ public:
 private:
    /// Learned fill offset of the on-coming clutch, mbar (0 if none).
    int32_t OverlapFloor(const SasInputs &in, int32_t p) const;
+   int32_t AntiFlare(const SasInputs &in) const;
    int32_t FillOfs() const { return cfg.fillOfs ? cfg.fillOfs[onCl] : 0; }
    void TickUpKzu(const SasInputs &in);
    void TickUpKab(const SasInputs &in);
@@ -208,6 +234,10 @@ private:
    bool coast;          // shift started with negative input torque
    uint8_t syncPhase;   // upshift ramp 3: 0 before sync, 1 T_SYN dwell, 2 KL_PORASYN
    int32_t tSfEnd;      // downshift: tShift at the end of the KZU quick fill
+   int32_t mtHyd;       // input torque latched at the start (see Tick)
+   int32_t tInertia;    // tShift when the inertia phase began, -1 = not yet
+   bool transfer;       // torque transfer has started (TransferStarted)
+   TqShape tqs;         // torque request for this shift
 };
 
 #endif // SAS_H

@@ -72,7 +72,8 @@ SasShift::SasShift()
       tFillEnd(0), tKabRampEnd(0), pKzuStart(0), pKabStart(0), pKzuSync(0),
       pKabBase(0), glsAcc(0), glsTarget(0), glsDir(0), tGls(0), glsOn(false),
       glsOnKab(false), glsWaitDone(false), glsPhase(false), glsRa1(false),
-      coast(false), syncPhase(0), tSfEnd(0) {}
+      coast(false), syncPhase(0), tSfEnd(0), mtHyd(0), tInertia(-1),
+      transfer(false), tqs() {}
 
 // Start a one-clutch-swap shift with its calibration set.
 bool SasShift::Start(int f, int t, int offClutch, int onClutch,
@@ -108,6 +109,15 @@ bool SasShift::Start(int f, int t, int offClutch, int onClutch,
   glsOnKab = up ? coast : !coast;
   out = SasOutputs();
   active = true;
+  /* Latch the input torque for the map look-ups (proposal D5). The torque
+   * the VCU reports (0x300) is the motor's ACTUAL torque, which our own
+   * torque cut lowers during the shift; looking the maps up with the live
+   * value would feed the cut back into the pressures. A tip-in during the
+   * shift is ignored as a result, which is fine for single shifts. */
+  mtHyd = in.m_t;
+  out.mtHyd = mtHyd;
+  tInertia = -1;
+  transfer = false;
 
   if (up) {
     const UpShiftCal &u = Cal::Up()[pair];
@@ -115,6 +125,10 @@ bool SasShift::Start(int f, int t, int offClutch, int onClutch,
     // KAB times are referenced to the end of the KZU fill, which is
     // T_VKZU + total fill time. Work it out once at the start.
     tFillEnd = u.t_vkzu + TScale(cfg, Cal::Map(u.tfcgnt, in.temp, in.n_t));
+    // Torque cut. Its reference event is the predicted start of the speed
+    // change [I], taken as the end of the on-coming clutch's ramp 1.
+    int32_t tRef = tFillEnd + TScale(cfg, Cal::Map(u.tramtnt, in.m_t, in.n_t));
+    tqs.StartUp(u, tRef, in.m_t, in.n_t, in.temp, coast, cfg.tq);
     EnterKzu(KZU_WAIT);
     EnterKab(KAB_DELAY);
   } else {
@@ -126,6 +140,7 @@ bool SasShift::Start(int f, int t, int offClutch, int onClutch,
     // hold phase (KF_TOHKABMTNT, a negative offset).
     tSfEnd = d.t_vkzu + Cal::Curve(cl.tsfcg, in.temp) +
              Cal::Map(cl.tosfrs, in.n_t, in.m_t);
+    tqs.StartDown(d, in.m_t, in.n_t, in.n_mot, cfg.tq);
     EnterKzu(KZU_WAIT);
     EnterKab(KAB_DELAY);
   }
@@ -140,8 +155,23 @@ void SasShift::Abort() {
   out.zKzu = KZU_IDLE;
   out.zKab = KAB_IDLE;
   out.inertia = false;
+  out.fastFill = false;
   out.tqDelta = 0;
+  tqs.Stop();
 }
+
+// Finish into the new gear like the OEM timeout (state 14): on-coming
+// clutch ramped to full, off-going vented.
+void SasShift::AbortForward() {
+  if (!active || out.timedOut)
+    return;
+  out.timedOut = true;
+  EnterKzu(KZU_TIMEOUT);
+  EnterKab(KAB_END);
+}
+
+// Has the torque started to move to the on-coming clutch?
+bool SasShift::TransferStarted() const { return transfer; }
 
 // On-coming clutch to a new state (timer restarts).
 void SasShift::EnterKzu(uint8_t s) {
@@ -174,6 +204,9 @@ void SasShift::EnterKab(uint8_t s) {
 void SasShift::GlsArm(const CalMap &wtsgls, const SasInputs &in) {
   // Target gradient: cover the present slip in the target slip time.
   int32_t tw = Cal::Map(wtsgls, in.n_t, in.m_t);
+  // SlipScale: a longer target slip time = a slower, gentler speed change.
+  if (cfg.slipPct > 0)
+    tw = (int32_t)(((int64_t)tw * cfg.slipPct) / 100);
   glsTarget = tw > 0 ? -(int32_t)(((int64_t)in.ndSyn * 1000) / tw) : 0;
   glsDir = in.ndSyn > 0 ? -1 : 1;
   glsAcc = 0;
@@ -308,16 +341,24 @@ void SasShift::TickUpKzu(const SasInputs &in) {
       EnterKzu(KZU_FILL_EQ_UP);
     break;
   case KZU_FILL_EQ_UP:
-    p = Cal::Curve(cl.pfcg, in.temp) + Cal::Map(u.pofmtn, in.n_t, in.m_t) + FillOfs();
+    // Fill-equalise pressure: the clutch's kiss pressure KL_PFCG plus the
+    // offsets KF_POFMTN (speed / torque) and KF_POFMTCG (cold oil: 0.6 bar
+    // at -30 degC, about 0 when warm), rising at the gradient KL_PGOFMT
+    // while in this state. Ian: additive [I].
+    p = Cal::Curve(cl.pfcg, in.temp) + Cal::Map(u.pofmtn, in.n_t, in.m_t) + FillOfs() +
+        Cal::Map(u.pofmtcg, in.m_t, in.temp) + GradMs(Cal::Curve(u.pgofmt, in.m_t), tKzu) +
+        AntiFlare(in);
     if (tShift - fillStart >= TScale(cfg, Cal::Map(u.tfcgnt, in.temp, in.n_t))) {
       out.pKzu = p;
       EnterKzu(KZU_RAMP1);
     }
     break;
   case KZU_RAMP1: {
-    int32_t target = Cal::Map(u.pkzu, in.n_t, in.m_t);
+    // Target: shift pressure KF_PKZU plus the temperature / torque offset
+    // KF_POKZUMTCG ("Schaltdruckoffset", additive [I]).
+    int32_t target = Cal::Map(u.pkzu, in.n_t, in.m_t) + Cal::Map(u.pokzumtcg, in.m_t, in.temp);
     int32_t len = TScale(cfg, Cal::Map(u.tramtnt, in.m_t, in.n_t));
-    p = Ramp(pKzuStart, target, tKzu, len);
+    p = Ramp(pKzuStart, target, tKzu, len) + AntiFlare(in);
     if (tKzu >= len) {
       out.pKzu = p;
       EnterKzu(KZU_RAMP2);
@@ -330,6 +371,7 @@ void SasShift::TickUpKzu(const SasInputs &in) {
     p = pKzuStart + GradMs(Cal::Map(u.pgokzumtnt, in.m_t, in.n_t), tKzu);
     if (!glsOnKab)
       p += out.gls;
+    p += AntiFlare(in);
     if (BeforeSync(in.tSyn, Cal::Curve(u.tsynmtrakzu, in.m_t)) ||
         Abs(in.ndSyn) < cfg.syncBand) {
       out.pKzu = p;
@@ -395,6 +437,19 @@ int32_t SasShift::OverlapFloor(const SasInputs &in, int32_t p) const {
     return p;
   int32_t floor = Cal::Curve(Cal::Clutch()[offCl].pfcg, in.temp);
   return p < floor ? floor : p;
+}
+
+/* Anti-flare (KL_POKZUFLARE, 0 / 0.15 / 0.25 / 0.42 / 0.6 bar at 125 /
+ * 350 / 500 / 750 / 1000 rpm [C values]). Flare = the input speed running
+ * UP past the old gear's sync speed during a power-on upshift, which means
+ * neither clutch is holding the motor. Ian [I]: the offset is added to the
+ * on-coming clutch when the input speed runs away. Here it is added only
+ * while the speed is actually above the old sync, so a normal shift never
+ * sees it. */
+int32_t SasShift::AntiFlare(const SasInputs &in) const {
+  if (!up || coast || in.ndSynIst <= 0)
+    return 0;
+  return Cal::Curve(Cal::Up()[pair].pokzuflare, in.ndSynIst);
 }
 
 // Upshift, off-going clutch: hold, ramp down, open at sync.
@@ -584,8 +639,16 @@ void SasShift::TickDownKzu(const SasInputs &in) {
     }
     break;
   }
-  case KZU_HOLD_SYNC:
-    p = Cal::Map(d.pkzu, in.n_t, in.m_t) + Cal::Map(d.pohinsynkzu, in.n_t, in.m_t);
+  case KZU_HOLD_SYNC: {
+    // Standby pressure, rising slowly at KL_PGOKZU (0-1 bar/s) [I]. [Sam]
+    // The rise is capped at the clutch's own kiss pressure KL_PFCG so a
+    // long slip can never make the waiting clutch carry torque early.
+    int32_t base = Cal::Map(d.pkzu, in.n_t, in.m_t);
+    int32_t rise = GradMs(Cal::Curve(d.pgokzu, in.m_t), tKzu);
+    int32_t kiss = Cal::Curve(cl.pfcg, in.temp);
+    if (base + rise > kiss)
+      rise = kiss > base ? kiss - base : 0;
+    p = base + rise + Cal::Map(d.pohinsynkzu, in.n_t, in.m_t);
     // Coast: the GLS sits on KZU (see GlsUpdate).
     if (!glsOnKab)
       p += out.gls;
@@ -595,6 +658,7 @@ void SasShift::TickDownKzu(const SasInputs &in) {
       EnterKzu(KZU_CLOSE_DOWN);
     }
     break;
+  }
   case KZU_CLOSE_DOWN:
     p += GradMs(Cal::Curve(d.pgrasyn, in.m_t), SAS_TICK_MS);
     if (p >= cfg.pMax) {
@@ -616,9 +680,12 @@ void SasShift::TickDownKzu(const SasInputs &in) {
 }
 
 // Run both clutch state machines one 10 ms step.
-void SasShift::Tick(const SasInputs &in) {
+void SasShift::Tick(const SasInputs &inLive) {
   if (!active)
     return;
+  // Map look-ups use the torque latched at the start (see Start).
+  SasInputs in = inLive;
+  in.m_t = mtHyd;
   // GLS first, from the states at the start of this tick; the phase that
   // owns it adds (KZU) or subtracts (KAB) the result below.
   out.gls = GlsUpdate(in);
@@ -640,23 +707,51 @@ void SasShift::Tick(const SasInputs &in) {
     out.inertia = out.zKzu == KZU_RAMP2 ||
                   (out.zKzu == KZU_RAMP3 && syncPhase == 0) ||
                   out.zKab == KAB_TAKEOVER;
-    // Torque intervention during the inertia phase (KF_MEHAUPTxy).
-    out.tqDelta = out.inertia ? Cal::Map(Cal::Up()[pair].mehaupt, in.n_t, in.m_t) : 0;
   } else {
     TickDownKab(in);
     TickDownKzu(in);
     if (out.zKab != KAB_SLIP_DOWN)
       out.inertia = false;
-    // Downshift intervention after sync (KF_MENACHxy, torque reduction).
-    out.tqDelta = (out.zKzu == KZU_CLOSE_DOWN)
-                      ? Cal::Map(Cal::Down()[pair].menach, in.n_t, in.m_t)
-                      : 0;
   }
+
+  // Torque request (tqshape.h): cut on upshifts, small capped add and a
+  // post cut on downshifts.
+  bool synced = Abs(in.ndSyn) < cfg.syncBand;
+  TqShapeTick tt = {tShift, in.tSyn, in.n_t, out.inertia, synced,
+                    !up && out.zKzu == KZU_CLOSE_DOWN};
+  out.tqDelta = tqs.Tick(tt);
+
+  // Has torque started to move to the new clutch? (see TransferStarted)
+  if (up) {
+    uint8_t z = out.zKzu;
+    if (z != KZU_WAIT && z != KZU_QUICK_FILL && z != KZU_FILL_EQ_UP)
+      transfer = true;
+  } else if (out.zKab != KAB_DELAY && out.zKab != KAB_HOLD_DOWN) {
+    transfer = true;
+  }
+  // Quick fill may bypass the slew limit: the pulse itself and the first
+  // step after it (Damien, 13 Dec 2026).
+  out.fastFill = out.zKzu == KZU_QUICK_FILL ||
+                 ((out.zKzu == KZU_FILL_EQ_UP || out.zKzu == KZU_FILL_EQ_DOWN) &&
+                  tKzu <= SAS_TICK_MS);
+
+  // Diagnostics: slip time and flare.
+  if (out.inertia && tInertia < 0)
+    tInertia = tShift;
+  if (tInertia >= 0 && out.slipMs == 0 && synced)
+    out.slipMs = tShift - tInertia > 0 ? tShift - tInertia : SAS_TICK_MS;
+  // Flare: upshift = input above the OLD gear's sync (it should fall);
+  // downshift = input above the NEW gear's sync (overshoot).
+  int32_t fl = up ? in.ndSynIst : in.ndSyn;
+  if (fl > out.flareRpm)
+    out.flareRpm = fl;
+  out.shiftMs = tShift;
 
   if (out.zKzu == KZU_IDLE && (out.zKab == KAB_END || out.zKab == KAB_IDLE)) {
     out.done = true;
     out.inertia = false;
-    out.tqDelta = 0;
+    out.fastFill = false;
+    // tqDelta keeps its last value: the caller ramps it out (TqRamp).
     active = false;
   }
 

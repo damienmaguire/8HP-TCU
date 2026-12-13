@@ -32,7 +32,7 @@ static bool IsRising(EdsValve v) {
 }
 
 // Default settings (overwritten by Configure); every valve at 0.
-Eds::Eds() : safe(false) {
+Eds::Eds() : safe(false), fastMask(0) {
   cfg.iMin = 500;
   cfg.iMax = 8500;
   cfg.slewPer10ms = 600;
@@ -102,12 +102,15 @@ void Eds::Tick10ms() {
       continue;
     }
     if (safe) {
-      setpoint[v] = 0;
+      // Safe state: every coil off, except POS, which the caller holds on
+      // while the car moves (6th gear limp) and switches straight through.
+      setpoint[v] = v == EDS_POS ? target[v] : 0;
       continue;
     }
     int32_t d = target[v] - setpoint[v];
-    // A zero slew setting switches straight through.
-    if (cfg.slewPer10ms <= 0) {
+    // A zero slew setting, or a clutch in its quick-fill pulse, switches
+    // straight through.
+    if (cfg.slewPer10ms <= 0 || (v < 5 && (fastMask & (1 << v)))) {
       setpoint[v] = target[v];
     } else if (d > cfg.slewPer10ms) {
       setpoint[v] += cfg.slewPer10ms;
@@ -124,7 +127,7 @@ void Eds::Tick10ms() {
 void Eds::SafeState() {
   safe = true;
   for (int v = 0; v < EDS_COUNT; v++) {
-    if (v != EDS_PZYL)
+    if (v != EDS_PZYL && v != EDS_POS)
       target[v] = setpoint[v] = 0;
   }
 }

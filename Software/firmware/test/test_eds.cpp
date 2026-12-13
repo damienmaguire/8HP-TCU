@@ -61,11 +61,24 @@ static void TestSlewAndSafe() {
   e.SetCurrent(EDS_PZYL, 99999);
   CHECK_EQ(e.Target(EDS_PZYL), EDS_PZYL_IMAX);
   e.SetCurrent(EDS_PZYL, 4000);
-  // Safe state drops every valve at once, but never PZYL (park lock)
+  // Safe state drops every valve at once, but never PZYL (park lock) and
+  // not POS: the caller keeps POS on while moving (6th gear limp).
   e.SafeState();
   for (int v = 0; v < EDS_COUNT; v++)
-    if (v != EDS_PZYL)
+    if (v != EDS_PZYL && v != EDS_POS)
       CHECK_EQ(e.Output((EdsValve)v), 0);
+  CHECK_EQ(e.Output(EDS_POS), 1200); // untouched by SafeState
+  // In the safe state POS follows its command without slew, both ways,
+  // and the clutch valves stay at 0 whatever is asked.
+  e.SetCurrent(EDS_POS, 6000);
+  e.SetCurrent(EDS_A, 3000);
+  e.Tick10ms();
+  CHECK_EQ(e.Output(EDS_POS), 6000);
+  CHECK_EQ(e.Output(EDS_A), 0);
+  e.SetCurrent(EDS_POS, 0);
+  e.Tick10ms();
+  CHECK_EQ(e.Output(EDS_POS), 0);
+  e.SetCurrent(EDS_A, 0);
   e.Tick10ms();
   CHECK_EQ(e.Output(EDS_PZYL), 4000);
   e.SetCurrent(EDS_PZYL, 0); // the caller decides when PZYL goes off

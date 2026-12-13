@@ -293,6 +293,10 @@ static void ConfigureTcu() {
   c.sas.syncBand = Param::GetInt(Param::SyncBand);
   c.sas.glsGainPct = Param::GetInt(Param::GlsGain);
   c.sas.rampMaxDownMs = Param::GetInt(Param::RampMaxDown);
+  // Shift feel and torque request (13 Dec 2026): the only three new knobs.
+  c.sas.slipPct = Param::GetInt(Param::SlipScale);
+  c.sas.tq.scalePct = Param::GetInt(Param::TqScale);
+  c.sas.tq.leadMs = Param::GetInt(Param::TqLeadMs);
   c.engage.pMax = Param::GetInt(Param::ShiftPMax);
   c.engage.fillEqMs = Param::GetInt(Param::EngageFillEq);
   c.engage.rampMs = Param::GetInt(Param::EngageRamp);
@@ -1276,6 +1280,9 @@ static void Ms10Task() {
     // here: that would also drop PZYL.
     eds.SafeState();
     eds.SetCurrent(EDS_PZYL, pzyl);
+    // POS stays on while the car moves so the limp gear is 6th (posOn,
+    // Tcu::PosOutput); off once stopped.
+    eds.SetCurrent(EDS_POS, o.posOn ? Param::GetInt(Param::PosCurrent) * 10 : 0);
   } else {
     eds.Release();
     for (int c = 0; c < CL_COUNT; c++)
@@ -1284,9 +1291,9 @@ static void Ms10Task() {
     // Channel 7: K0 (330e) or TCC lock-up (F11) or held open (Ch7Mode).
     // The curve is the active variant's (330e K0 / F11 TCC).
     eds.SetPressure(EDS_K0, o.pCh7, atfTemp);
-    // POS: position valve, switch-over at 420 mA (I_EDSPOSV [C]); when to
-    // switch it is not known, so it is a plain current command.
-    eds.SetCurrent(EDS_POS, Param::GetInt(Param::PosCurrent) * 10);
+    // POS: position valve, switch-over at 420 mA (I_EDSPOSV [C]). On in
+    // gear-in, drive and shifts (Tcu::PosOutput), at PosCurrent.
+    eds.SetCurrent(EDS_POS, o.posOn ? Param::GetInt(Param::PosCurrent) * 10 : 0);
     // PZYL (park-lock cylinder valve MvPZyl, IC10 CH5 / J5.42): from the
     // park sequence with ParkCtrl on, else 0, through the park-lock rule
     // (pull-in pulse, held while moving).
@@ -1300,6 +1307,8 @@ static void Ms10Task() {
         eds.SetCurrent((EdsValve)v, Param::GetInt(Param::ValveTestmA) * 10);
     }
   }
+  // Quick-fill pulse of the on-coming clutch skips the slew limit.
+  eds.SetFastMask(o.safeOutputs ? 0 : o.fastMask);
   eds.Tick10ms();
 
   // FAULTN pulled low (either chip) gets read at once rather than at
@@ -1418,6 +1427,12 @@ static void Ms10Task() {
   Param::SetInt(Param::nMot, in.n_mot);
   Param::SetInt(Param::mTq, in.m_t);
   Param::SetInt(Param::tqDelta, o.tqDelta);
+  Param::SetInt(Param::shiftMs, o.shiftMs);
+  Param::SetInt(Param::shiftRes, o.shiftRes);
+  Param::SetInt(Param::slipMs, o.slipMs);
+  Param::SetInt(Param::flareRpm, o.flareRpm);
+  Param::SetInt(Param::tqLatMs, o.tqLatMs);
+  Param::SetInt(Param::mtHyd, o.mtHyd);
   Param::SetInt(Param::pA, o.p[CL_A]);
   Param::SetInt(Param::pB, o.p[CL_B]);
   Param::SetInt(Param::pC, o.p[CL_C]);

@@ -32,6 +32,8 @@ static TcuConfig Cfg() {
   c.sas.syncBand = 30;
   c.sas.glsGainPct = 100;
   c.sas.rampMaxDownMs = 1000;
+  c.sas.slipPct = 100;     // SlipScale default
+  c.sas.tq.scalePct = 100; // TqScale default
   c.engage.pMax = 12750;
   c.engage.fillEqMs = 50;
   c.engage.rampMs = 300;
@@ -541,13 +543,17 @@ static void TestManual() {
   t.Configure(c);
 
   // Climb to 3rd with tips, then slow down without tipping: the
-  // lugging protection steps down on its own.
+  // lugging protection steps down on its own. 2->3 re-applies C, which
+  // 1->2 released moments ago: the tip is kept until C has drained
+  // (KF_TENTLEER, about 400 ms warm) and then carried out, not lost.
   for (int g = 1; g < 3; g++) {
     in.n_ab = NabFor(g, 4500);
     CHECK(RunTicks(t, in, 2));
     in.tipUp = true;
     CHECK(RunTicks(t, in, 1));
     in.tipUp = false;
+    for (int i = 0; i < 100 && t.Out().gear != g + 1; i++)
+      CHECK(RunTicks(t, in, 1));
     CHECK(Settle(t, in));
   }
   CHECK_EQ(t.Out().gear, 3);
@@ -1249,7 +1255,12 @@ static void TestVariants() {
     // own per program (stage 4) on the F11 row, 330e elsewhere; Sport and
     // Track use the Sport set (F11: programs 1 and 2).
     CHECK(v.clutch == calClutch);
-    CHECK(v.upMode[DM_NORMAL] == 0);
+    // 330e row: Normal = the EV (_EL) set (Damien, 13 Dec 2026),
+    // NormalOEM = the plain Normal tables. Other rows: Normal = row's own.
+    CHECK(v.upMode[DM_NORMAL] == (w.id == CALVAR_330E ? calUpEv : 0));
+    CHECK(v.downMode[DM_NORMAL] == (w.id == CALVAR_330E ? calDownEv : 0));
+    CHECK(v.clutchMode[DM_NORMAL] == 0);
+    CHECK(v.upMode[DM_NORMAL_OEM] == 0 && v.downMode[DM_NORMAL_OEM] == 0);
     CHECK(v.clutchMode[DM_SPORT] == calClutchSport);
     if (w.id == CALVAR_F11) {
       CHECK(v.up == calF11Up[0] && v.down == calF11Down[0]);
@@ -1296,8 +1307,12 @@ static void TestVariants() {
         Cal::Clutch() == calClutchSport);
   Cal::SelectMode(DM_TRACK);
   CHECK(Cal::Up() == calUpSport);
-  Cal::SelectMode(9);
-  CHECK(Cal::Up() == calUp && Cal::Clutch() == calClutch);
+  Cal::SelectMode(9); // out of range -> Normal (330e: the EV set)
+  CHECK(Cal::Up() == calUpEv && Cal::Down() == calDownEv &&
+        Cal::Clutch() == calClutch);
+  Cal::SelectMode(DM_NORMAL_OEM);
+  CHECK(Cal::Up() == calUp && Cal::Down() == calDown &&
+        Cal::Clutch() == calClutch);
   int differ = 0;
   for (int i = 0; i < CAL_NUM_PAIRS; i++)
     differ += calUpSport[i].pofmtn.z != calUp[i].pofmtn.z;
@@ -1581,8 +1596,12 @@ static void TestDriveMode() {
   Cal::Select(CALVAR_330E);
   for (int m = 0; m < DM_COUNT; m++) {
     Cal::SelectMode(m);
-    CHECK(Cal::Up() == (m == DM_NORMAL ? Cal::Active().up : calUpSport));
-    CHECK(Cal::Down() == (m == DM_NORMAL ? Cal::Active().down : calDownSport));
+    const UpShiftCal *wantUp = m == DM_NORMAL ? calUpEv
+                              : m == DM_NORMAL_OEM ? Cal::Active().up : calUpSport;
+    const DownShiftCal *wantDn = m == DM_NORMAL ? calDownEv
+                                : m == DM_NORMAL_OEM ? Cal::Active().down : calDownSport;
+    CHECK(Cal::Up() == wantUp);
+    CHECK(Cal::Down() == wantDn);
   }
   Cal::SelectMode(7);
   CHECK_EQ(Cal::ActiveMode(), DM_NORMAL);
@@ -1967,7 +1986,116 @@ static void TestGearInAtSpeed() {
   CHECK_EQ(f.Out().mode, TCU_NEUTRAL);
 }
 
+/* Soft aborts, shift results, drain lockout, quick-fill mask, POS rule
+ * and CAN loss mid-shift (13 Dec 2026). */
+static void TestSoftAbort() {
+  Tcu t;
+  t.Configure(Cfg());
+  TcuInputs in = In();
+  t.Ready();
+  t.Tick10ms(in);
+  CHECK(!t.Out().posOn); // N: POS off
+  CHECK(EngageTo(t, in, SEL_D));
+  CHECK(t.Out().posOn);  // in gear: POS on
+  in.n_ab = 1000;
+  in.n_t = Gears::SyncSpeed(1, 1000);
+  CHECK(RunTicks(t, in, 5));
+
+  // 1) Speed signal lost early in 1->2, before torque moves: back to 1st.
+  in.gearReq = 2;
+  int n = 0;
+  while (t.Out().mode != TCU_SHIFT && n++ < 50)
+    CHECK(RunTicks(t, in, 1));
+  CHECK_EQ(t.Out().mode, TCU_SHIFT);
+  // The on-coming clutch (E) starts with its quick-fill pulse unslewed.
+  CHECK_EQ(t.Out().fastMask, CLUTCH_BIT(CL_E));
+  CHECK(RunTicks(t, in, 3));
+  in.speedsValid = false;
+  CHECK(RunTicks(t, in, 1));
+  CHECK_EQ(t.Out().mode, TCU_DRIVE);
+  CHECK_EQ(t.Out().gear, 1);
+  CHECK_EQ(t.Out().shiftRes, SHIFTRES_BACK);
+  CHECK_EQ(t.Out().fastMask, 0);
+  CHECK_EQ(t.Out().applied, Gears::ClutchMask(GEAR_1));
+  CHECK(t.Out().posOn);
+  // Speeds back: E must drain first (KF_TENTLEER, 350-400 ms warm), then
+  // the shift goes ahead and finishes normally.
+  in.speedsValid = true;
+  in.n_t = Gears::SyncSpeed(1, 1000);
+  CHECK(RunTicks(t, in, 10));
+  CHECK_EQ(t.Out().mode, TCU_DRIVE);
+  CHECK_EQ(t.Out().gear, 1);
+  for (n = 0; n < 600 && t.Out().gear != 2; n++)
+    CHECK(RunTicks(t, in, 1));
+  CHECK_EQ(t.Out().gear, 2);
+  CHECK_EQ(t.Out().shiftRes, SHIFTRES_OK);
+  CHECK(t.Out().shiftMs > 0);
+  CHECK(t.Out().slipMs > 0);
+  CHECK(t.Out().mtHyd == in.m_t);
+
+  // 2) Speed signal lost late in 2->3 (torque already moving): forward.
+  CHECK(RunTicks(t, in, 60)); // let the 1->2 off-going clutch (C) drain
+  in.gearReq = 3;
+  bool tqSeen = false;
+  for (n = 0; n < 300 && t.Out().zKzu != 10; n++) {
+    CHECK(RunTicks(t, in, 1));
+    tqSeen |= t.Out().tqDelta != 0;
+  }
+  CHECK_EQ(t.Out().mode, TCU_SHIFT);
+  in.speedsValid = false;
+  for (n = 0; n < 400 && t.Out().mode == TCU_SHIFT; n++)
+    CHECK(RunTicks(t, in, 1));
+  CHECK_EQ(t.Out().mode, TCU_DRIVE);
+  CHECK_EQ(t.Out().gear, 3);
+  CHECK_EQ(t.Out().shiftRes, SHIFTRES_FORWARD);
+  in.speedsValid = true;
+  in.n_t = Gears::SyncSpeed(3, 1000);
+  CHECK(RunTicks(t, in, 60));
+
+  // 3) VCU frames lost mid-shift: the shift finishes, no torque asked.
+  in.gearReq = 4;
+  for (n = 0; n < 50 && t.Out().mode != TCU_SHIFT; n++)
+    CHECK(RunTicks(t, in, 1));
+  CHECK_EQ(t.Out().mode, TCU_SHIFT);
+  in.canOk = false;
+  for (n = 0; n < 400 && t.Out().mode == TCU_SHIFT; n++) {
+    CHECK(RunTicks(t, in, 1));
+    CHECK_EQ(t.Out().tqDelta, 0);
+  }
+  CHECK_EQ(t.Out().gear, 4);
+  in.canOk = true;
+  CHECK(tqSeen); // with frames the upshift does ask for a torque cut
+
+  // 4) Hard fault mid-shift: safe state, shiftRes 4, POS held on while
+  // the car moves (6th gear limp), off once stopped and stays off.
+  CHECK(RunTicks(t, in, 60));
+  in.gearReq = 5;
+  for (n = 0; n < 50 && t.Out().mode != TCU_SHIFT; n++)
+    CHECK(RunTicks(t, in, 1));
+  CHECK_EQ(t.Out().mode, TCU_SHIFT);
+  in.vbat = 3000;
+  for (n = 0; n < 500 && t.Out().mode != TCU_SAFE; n++)
+    t.Tick10ms(in);
+  CHECK_EQ(t.Out().mode, TCU_SAFE);
+  CHECK_EQ(t.Out().shiftRes, SHIFTRES_SAFE);
+  CHECK(t.Out().safeOutputs);
+  CHECK(t.Out().posOn);
+  CHECK_EQ(t.Out().fastMask, 0);
+  in.speedsValid = false; // speed unknown: keep it on
+  t.Tick10ms(in);
+  CHECK(t.Out().posOn);
+  in.speedsValid = true;
+  in.n_ab = 0;
+  in.n_t = 0;
+  t.Tick10ms(in);
+  CHECK(!t.Out().posOn);
+  in.n_ab = 1000;
+  t.Tick10ms(in);
+  CHECK(!t.Out().posOn);
+}
+
 void TestTcu() {
+  TestSoftAbort();
   TestDriveMode();
   TestParkState();
   TestManualGear();

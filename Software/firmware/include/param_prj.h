@@ -27,8 +27,8 @@
    2. Temporary parameters (id = 0)
    3. Display values
  */
-// Next param id (increase when adding a new parameter!): 274
-// Next value id: 2195. Retired ids are never reused (test_params.cpp).
+// Next param id (increase when adding a new parameter!): 277
+// Next value id: 2201. Retired ids are never reused (test_params.cpp).
 // Retired parameter ids: once used by this firmware, now removed. A saved
 // parameter page may still hold them, so the start-up flash check
 // (flashguard.h) treats them as ours and parm_load() skips them.
@@ -83,8 +83,11 @@
   PARAM_ENTRY(CAT_SETUP, TipOverride, "ms", 0, 60000, 0, 172)                  \
   PARAM_ENTRY(CAT_SETUP, Tip12Deb, "ms", 10, 200, 30, 173)                     \
   PARAM_ENTRY(CAT_SETUP, EcuType, ECUTYPES, 0, 0, 0, 182)                      \
-  PARAM_ENTRY(CAT_SPEED, TeethIn, "", 1, 200, 60, 10)                          \
-  PARAM_ENTRY(CAT_SPEED, TeethOut, "", 1, 200, 60, 11)                         \
+  /* Teeth per turn: 30 input / 40 output from Ian's 330e firmware RE   */  \
+  /* (2 Dec 2026). The ZF / FuelTech manuals say 28 input pulses: that   */  \
+  /* is unconfirmed until benched, so 30 stays the default.              */  \
+  PARAM_ENTRY(CAT_SPEED, TeethIn, "", 1, 200, 30, 10)                          \
+  PARAM_ENTRY(CAT_SPEED, TeethOut, "", 1, 200, 40, 11)                         \
   PARAM_ENTRY(CAT_SPEED, TeethAux, "", 1, 200, 60, 12)                         \
   PARAM_ENTRY(CAT_SPEED, SpdTimeout, "ms", 10, 130, 100, 13)                   \
   PARAM_ENTRY(CAT_SPEED, SpdMinRpm, "rpm", 0, 500, 30, 14)                     \
@@ -100,7 +103,10 @@
   PARAM_ENTRY(CAT_VALVE, IMinCoil, "mA", 0, 200, 50, 47)                       \
   PARAM_ENTRY(CAT_VALVE, SlewRate, "mA/10ms", 0, 500, 60, 48)                  \
   PARAM_ENTRY(CAT_VALVE, TempCorr, ONOFF, 0, 1, 1, 52)                         \
-  PARAM_ENTRY(CAT_VALVE, PosCurrent, "mA", 0, 1000, 0, 55)                     \
+  /* POS hold current. 2 Dec bench: POS switches at about 420 mA        */  \
+  /* (I_EDSPOSV 420 mA [C]). 600 mA gives about 40 % margin over that    */  \
+  /* and stays below the 850 mA coil ceiling (IMaxCoil).                 */  \
+  PARAM_ENTRY(CAT_VALVE, PosCurrent, "mA", 0, 1000, 600, 55)                   \
   PARAM_ENTRY(CAT_VALVE, ChanA, "ch", 0, 255, 0, 60)                           \
   PARAM_ENTRY(CAT_VALVE, ChanB, "ch", 0, 255, 1, 61)                           \
   PARAM_ENTRY(CAT_VALVE, ChanC, "ch", 0, 255, 2, 62)                           \
@@ -141,7 +147,7 @@
   PARAM_ENTRY(CAT_SHIFT, AutoUpRpm, "rpm", 500, 10000, 4000, 91)               \
   PARAM_ENTRY(CAT_SHIFT, AutoDownRpm, "rpm", 200, 8000, 1500, 92)              \
   PARAM_ENTRY(CAT_SHIFT, ManMaxRpm, "rpm", 1000, 10000, 6000, 133)             \
-  PARAM_ENTRY(CAT_DRIVE, DriveMode, DRIVEMODES, 0, 2, 0, 204)                 \
+  PARAM_ENTRY(CAT_DRIVE, DriveMode, DRIVEMODES, 0, 3, 0, 204)                 \
   PARAM_ENTRY(CAT_DRIVE, SportUpOfs, "rpm", -2000, 3000, 300, 205)             \
   PARAM_ENTRY(CAT_DRIVE, SportDnOfs, "rpm", -2000, 3000, 200, 206)             \
   PARAM_ENTRY(CAT_DRIVE, SportTime, "%", 50, 100, 100, 207)                    \
@@ -154,6 +160,9 @@
   PARAM_ENTRY(CAT_SHIFT, ManMinRpm, "rpm", 0, 5000, 1000, 134)                 \
   PARAM_ENTRY(CAT_SHIFT, TqInterv, TQINTERV, 0, 2, 1, 93)                      \
   PARAM_ENTRY(CAT_SHIFT, TqRamp, "ms", 0, 1000, 100, 94)                       \
+  PARAM_ENTRY(CAT_SHIFT, TqScale, "%", 0, 150, 100, 274)                       \
+  PARAM_ENTRY(CAT_SHIFT, SlipScale, "%", 50, 200, 100, 275)                    \
+  PARAM_ENTRY(CAT_SHIFT, TqLeadMs, "ms", -50, 100, 0, 276)                     \
   PARAM_ENTRY(CAT_SHIFT, DntTau, "ms", 0, 500, 70, 95)                         \
   PARAM_ENTRY(CAT_SHIFT, GearChkPct, "%", 1, 50, 10, 96)                       \
   PARAM_ENTRY(CAT_SHIFT, GearChkMs, "ms", 0, 5000, 500, 97)                    \
@@ -404,7 +413,13 @@
   VALUE_ENTRY(giGear, GEARS, 2191)                                             \
   VALUE_ENTRY(motTemp, "C", 2192)                                              \
   VALUE_ENTRY(motOhm, "ohm", 2193)                                             \
-  VALUE_ENTRY(motAdc, "dig", 2194)
+  VALUE_ENTRY(motAdc, "dig", 2194)                                             \
+  VALUE_ENTRY(shiftMs, "ms", 2195)                                             \
+  VALUE_ENTRY(shiftRes, SHIFTRESULTS, 2196)                                    \
+  VALUE_ENTRY(slipMs, "ms", 2197)                                              \
+  VALUE_ENTRY(flareRpm, "rpm", 2198)                                           \
+  VALUE_ENTRY(tqLatMs, "ms", 2199)                                             \
+  VALUE_ENTRY(mtHyd, "Nm", 2200)
 
 // Generate the version string. This must be formatted without spaces to meet
 // the format requirements of the "units".
@@ -430,7 +445,10 @@
 #define CH7MODES "0=Variant, 1=TCC, 2=K0, 3=ForceOpen"
 #define PUMPFAULTS "0=Report, 1=MotorSpeed, 2=Stop"
 #define SHIFTMODES "0=Auto, 1=Manual, 2=VCU"
-#define DRIVEMODES "0=Normal, 1=Sport, 2=Track"
+// Normal on the 330e = the EV set (OEM Normal hydraulics, _EL slip and
+// torque). NormalOEM = the plain OEM Normal tables (same as Normal on
+// other rows).
+#define DRIVEMODES "0=Normal, 1=Sport, 2=Track, 3=NormalOEM"
 #define PARKSTATES "0=Engaged, 1=Releasing, 2=Released, 3=Engaging, 4=Unheld"
 // Where the footbrake for the park release comes from (ParkBrakeSrc in
 // tcu.h). Input = the 12 V brake switch input on PD1.
@@ -455,6 +473,8 @@
 #define NTSRC "0=Sensor, 1=CanMotorRpm"
 #define ATFSRC "0=Fixed, 1=Sensor"
 #define TQINTERV "0=Off, 1=Upshift, 2=UpAndDown"
+// How the last shift ended (ShiftResult in tcu.h).
+#define SHIFTRESULTS "0=OK, 1=Timeout, 2=AbortBack, 3=AbortFwd, 4=Safe"
 #define CANBAUDS "0=125k, 1=250k, 2=500k, 3=800k, 4=1M"
 #define SELECTORS "0=P, 1=R, 2=N, 3=D"
 #define VALVES                                                                 \

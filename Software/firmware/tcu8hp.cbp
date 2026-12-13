@@ -70,6 +70,7 @@
 		<Unit filename="include/tle92466.h" />
 		<Unit filename="include/param_prj.h" />
 		<Unit filename="include/sas.h" />
+		<Unit filename="include/tqshape.h" />
 		<Unit filename="include/shifter.h" />
 		<Unit filename="include/slowadc.h" />
 		<Unit filename="include/speedsens.h" />
@@ -92,6 +93,7 @@
 		<Unit filename="src/parksafe.cpp" />
 		<Unit filename="src/tle92466.cpp" />
 		<Unit filename="src/sas.cpp" />
+		<Unit filename="src/tqshape.cpp" />
 		<Unit filename="src/shifter.cpp" />
 		<Unit filename="src/slowadc.cpp" />
 		<Unit filename="src/speedsens.cpp" />
