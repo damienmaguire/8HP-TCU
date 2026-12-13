@@ -50,6 +50,7 @@ Written so far, still untested on the hardware:
 - Park lock. The outputs stay off until you enable them, and the wiring still needs a check on the bench.
 - LIN oil pump, for the 330e only. Off until you enable it.
 - Gear-in from N while the car is moving. Above a walking pace the TCU picks a gear that suits the road speed instead of 1st. R is only engaged at a standstill. On the 8HP install the motor only turns forwards (the inverter's forward direction line is tied to 12 V), so reverse comes from the gearbox's R gear alone.
+- Shift feel (13 Dec 2026): on the 330e the Normal drive mode uses the OEM electric-drive (EV) shift tables, the torque request follows the OEM shape with any torque add capped at +25 Nm, and a shift that goes wrong backs out to the old gear or finishes into the new one instead of going to limp. Three new settings (`TqScale`, `SlipScale`, `TqLeadMs`). Not yet tried in the car.
 - Torque reduction over CAN. The TCU sends its two status frames, `0x301` and `0x302`, by default (`CanTxEnable = 1`). `0x301` asks the VCU to cut or hold the motor torque during shifts and gear-in, and `0x302` carries the motor speed request used to leave P. Set `CanTxEnable = 0` to send nothing.
 
 What each part does, the settings, and what is still open: [Software/firmware/README.md](Software/firmware/README.md).

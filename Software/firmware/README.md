@@ -285,6 +285,7 @@ min / max levels can be taken on every 4th scan.
 | `gears.*` | Gear/clutch table, ratios, single-swap off/on elements, next step (adjacent only in v1) | §4, §5.1 |
 | `interlock.*` | Hard check before any output, on the commanded coil currents: a clutch is open only below `IlOpenLow` (A/B, 60 mA) or above `IlOpenHigh` (C/D/E, 790 mA); every clutch outside the allowed set must be open; <= 3 applied and forming a gear, or <= 4 inside the from/to union during a swap; never 5 | §4, Ian QA2 |
 | `sas.*` | Shift state machines with the OEM state numbers. Upshift KZU 1,2,4,9,10,13 + KAB 1,2,3,4,9,16; downshift KZU 1,2,5,9,12,18 + KAB 10..16; timeout 14 (KL_TMAXCG); power-on/coast picked at shift start from the torque sign; GLS PI on KZU or KAB with the OEM scaling and +-3 bar clamp; torque intervention KF_MEHAUPT / KF_MENACH | §5.3-5.6, `330E_SAS_FILL_RAMP.md`, Ian QA2 |
+| `tqshape.*` | Torque request shape during a shift (lead, ramp-in, fade before sync, ramp-out), +25 Nm cap, torque response delay | "Shift logic changes" |
 | `engage.*` | Gear-in from N into R or 1..7 (per the cal): V1/V2 quick fill, then the last clutch (per `GearboxType`) fills and closes, fast only with confirmed no-slip, torque near 0 and line pressure OK | §5.7, Ian QA2 |
 | `eds.*` | Pressure -> current (KL_EDSKVA..K0), KF_KIEDSCG* temperature correction, slew limit (PZYL not slewed, kept in the safe state) | §6, `330E_EDS_PWM.md` |
 | `tle92466.*` | TLE92466ED SPI driver: frames, CRC, replies, ICC setup, setpoints, dither, read-back, diagnosis | datasheet Rev 1.2 (2022-02-01) |
@@ -422,7 +423,10 @@ needs a hardware answer (see "For Bob").
 All coils at 0 A gives C+D+E applied = **6th gear** mechanically, and line
 pressure at maximum (SYS is normally high) [C]. On any critical fault the
 TCU drops every valve to 0 mA at once (no slew), except PZYL while the
-park-lock rule holds it (above), and reports gear 6. The TLEs stay in
+park-lock rule holds it (above), and reports gear 6. POS stays on at
+`PosCurrent` while the car moves (or its speed is not known), because the
+limp gear 6th needs it (Damien's 2 Dec bench); it goes off once the output
+shaft is below 50 rpm and stays off. The TLEs stay in
 Mission Mode with EN high. Faults latch. `FaultClear = 1` is accepted only at
 standstill in P or N; it restarts the drivers and leaves the safe state if
 the cause has gone.
@@ -559,6 +563,96 @@ two senders mean counter and CRC clashes on the lever display. 0x202
 `CmdSource = Param` takes the selector, gear, torque and motor speed from
 the `SelectorSet`, `GearSet`, `TorqueSet` and `MotorRpmSet` parameters for
 bench work without a VCU.
+
+## Shift logic changes (13 Dec 2026)
+
+Damien approved these on 13 Dec 2026 (design note
+`8HP_SHIFT_LOGIC_PROPOSAL.md`). Loaded shifts have **not** been tried:
+that waits for the car. Labels in square brackets: [C] confirmed from the
+calibration or firmware, [I] Ian's or Sam's interpretation, [H] a guess.
+
+**EV set is the 330e Normal.** `DriveMode` 0 (Normal) on the 330e row now
+uses the Normal hydraulics with the OEM electric-drive (`_EL`) copies of
+the slip-time and torque tables: `KF_WTSGLS`, `KF_MEHAUPT`, `KF_MENACH`, `KF_TVMEA`, `KL_TSYNMTMEHAUPTE`, `KF_FTSYNNTMEHAUPTE` and `T_RAMEE`
+(`calUpEv` / `calDownEv`). Every other table, including the ones with no
+`_EL` version (`KL_PGOFMT`, `KL_POKZUFLARE`, `KL_FMENACHE`, `KF_TENTLEER`, `KL_PGOKZU`, `KL_TSYNCGRAKZU`, the upshift `T_RAMEE`, `KF_POFMTCG`), is the
+very same Normal table. `DriveMode` 3 = NormalOEM gives the plain Normal set.
+Sport and Track are unchanged and use only `*SPORT` labels (checked: no `*SP`
+label, which is the nested-shift instance, is used anywhere).
+
+**Torque request shaping** (`tqshape.*`). The request in 0x301 now follows
+the OEM shape instead of a flat value:
+
+* Upshift (power on): a cut that starts `KF_TVMEA` + `KL_TVCGMEA` after the
+  predicted start of the ratio change [I: the reference event is Ian's
+  reading; on the F11 the cut starts a median 31 ms before the ratio
+  moves], ramps in over `T_FMEHAUPTPOSA`, fades from `KL_TSYNMTMEHAUPTE`
+  before sync by `KF_FTSYNNTMEHAUPTE` and ramps out over `T_RAMEE` after
+  sync. No positive request on a coast upshift.
+* Downshift: a small add from `KF_MEHAUPT` (positive part only), started
+  by `KF_TVMTNMOTMEHAUPT`, shaped by `KF_FMTMEHAUPTA`, ended
+  `KF_TSYNNTKFMTMEHAUPTE` before sync, then the `KF_MENACH` dip from
+  `KF_TSYNMENACHA`, faded after sync by `KL_FMENACHE`.
+* **Positive requests are capped at +25 Nm** (`TQ_POS_CAP_NM`), Damien's
+  decision, backed by Ian's F11 findings (comment in `tqshape.h`). The
+  ZombieVerter caps at +25 Nm as well.
+* The 0x301 encoding is **unchanged** (bytes 4-5 signed Nm, byte 7 bit 3
+  hold). `TqInterv` still chooses what is sent: the default 1 sends upshift
+  cuts only, so downshift adds go out only with `TqInterv = 2`. **Note:** the
+  ZombieVerter (branch `e92-8hp-tcu-torque`) currently honours positive adds
+  only on coast (no drive demand), so it drops power-on downshift adds.
+* If the VCU frame (0x300) is lost mid-shift the shift finishes and the
+  request is 0.
+
+**Shift pressure additions.** Upshift fill adds `KF_POFMTCG` and the
+`KL_PGOFMT` rise; ramp 1 adds `KF_POKZUMTCG`; `KL_POKZUFLARE` adds pressure
+when the input flares on a power-on upshift [I: these are taken as
+additive offsets]. Downshift hold-to-sync adds the `KL_PGOKZU` rise, capped
+at the clutch's own fill pressure `KL_PFCG` [Sam]. `KL_TSYNCGRAKZU` is carried
+but not used yet: its order against `KL_TSYNCGHINSYNEKZU` is unclear [I].
+The torque that sets the shift maps is latched at the start of the shift
+(`mtHyd`).
+
+**Quick fill without the slew limit.** The on-coming clutch's quick-fill
+pulse (fill phase only) goes straight to its current; everything else
+keeps the 0.03 A per 5 ms slew. Ian (13 Dec 2026): the label behind that
+slew (`OutMDth_iInGradMax_C`) is more likely a dither-off threshold, so the
+slew limit itself is [H] and may not be OEM behaviour.
+
+**Soft aborts.** During a shift, if the speed sensors stop working or the
+input flares more than 350 rpm past its sync speed [Sam: twice the
+150-175 rpm the OEM adaptation tolerates]:
+
+* before torque starts to move to the on-coming clutch: back to the old
+  gear (`shiftRes` 2), the on-coming clutch drained;
+* after: forward into the new gear by the timeout ramp (`shiftRes` 3).
+
+Hard faults still go to the safe state (`shiftRes` 4). A released clutch is
+not re-applied until its drain time `KF_TENTLEER` has passed (350-400 ms
+warm, 9 s at -40 C); a manual tip that arrives meanwhile is kept up to
+500 ms and then carried out.
+
+**New parameters** (category Shift): `TqScale` 0-150 % (default 100) scales
+the torque request, `SlipScale` 50-200 % (100) scales the slip-time target,
+`TqLeadMs` -50..+100 ms (0) starts the request earlier (+) or later (-).
+**New spot values:** `shiftMs` (time into the shift), `shiftRes` (0 OK,
+1 timeout, 2 aborted back, 3 aborted forward, 4 safe), `slipMs` (slip
+time), `flareRpm` (input overshoot), `tqLatMs` (torque request to motor
+response delay, from a step of 10 Nm or more), `mtHyd` (latched torque).
+Adaptation stays off (`AdaptEnable = 0`).
+
+**Not carried** (all [I]): `T_SYNMENACHE`, `KL_TVDKIMEA` (all zeros), the
+`_EL` `KF_TVMTNMOTMEHAUPT` (not in the approved list), and the coast -25 Nm
+limit `M_MOTMAXVERHSS` (not in the export; only "no positive request on a
+coast upshift" is implemented).
+
+**Checks against Ian's manuals pass (13 Dec 2026):** the gear / clutch
+table (R ABD, 1 ABC, 2 ABE, 3 BCE, 4 BDE, 5 BCD, 6 CDE, 7 ACD, 8 ADE) and
+the valve polarity (A, B, K0/TCC rising; C, D, E, SYS falling) match.
+**Open naming conflict:** the manuals call "MV Pos" the park release valve
+(0.95 A peak, 0.4 A hold); Damien's 2 Dec bench showed POS at about
+0.42 A locks 6th and POS off blocks the clutch feeds. The firmware follows
+the bench.
 
 ## Torque input, adaptation, diagnosis, lock-up, status stream
 
@@ -827,7 +921,7 @@ Stubbed / not done yet:
 * **F11 POS / Sol1**: unconfirmed. No POSV / Sol1 / park constants in
   the F11 image [C absence]. The item after the seven EDS curves
   (0x19FE14) is `KF_KIEDSCGFAACE` (EDS temperature correction), not POS.
-  `PosCurrent` and `ChanPOS` are plain parameters.
+  `ChanPOS` is a plain parameter.
 * **Analog shifter mapping**: placeholder (see "Setup parameters").
 * **Inverter torque interface** (Q5): only the request value in the status
   frame.
@@ -837,10 +931,11 @@ Stubbed / not done yet:
   current ramp, is all zeros in the 330e calibration (`CS_IKABENTLEER`
   -40 degC), so that ramp is never active. It is not implemented; revisit
   if another calibration sets it.
-* The _EL set (`CAL_SET=el` exists). The OEM Sport set is generated and
-  used by Sport / Track.
-* Fill adaptation (Q8), POS valve logic (fixed `PosCurrent`; the OEM
-  switch-over is 420 mA), K0 (held at `K0Press`, default 0 = open).
+* The OEM Sport set is generated and used by Sport / Track; the EV
+  (`_EL`) set is the 330e Normal (see "Shift logic changes").
+* Fill adaptation (Q8), K0 (held at `K0Press`, default 0 = open). POS is
+  on in gear and held in limp while moving, at `PosCurrent` (600 mA:
+  about 40 % over the 420 mA switch point, below the 850 mA ceiling).
 
 ## Parameters for unmeasured items
 
@@ -853,7 +948,7 @@ parameters to set once the value is known:
 | Chip's own open-load check | `MaxOpenLoad` (name kept from V4) | on (valves only, never PZYL / PHOLD) | bench |
 | PZYL hold current | `PzylCurrent` | 400 mA (Bob / Ian, PROVISIONAL) | bench |
 | Fixed in the code, PROVISIONAL (no parameter) | PZYL pull-in 950 mA for 40 ms; PHOLD 270 mA; park hold above 50 rpm; TLE chopping 1 kHz, open-load threshold 2/8, slew 2.5 V/us; dither table and 125 Hz (Ian's 330e map) | see "Solenoid driver" | Ian, Bob, bench |
-| Speed sensor teeth | `TeethIn`, `TeethOut`, `TeethAux` (no pin) | 60 (OEM firmware value) | Q3 |
+| Speed sensor teeth | `TeethIn`, `TeethOut`, `TeethAux` (no pin) | 30 in / 40 out (Ian's 330e RE); the manuals say 28 input pulses, unconfirmed until benched | Q3, bench |
 | Speed timeout / minimum | `SpdTimeout`, `SpdMinRpm` | 100 ms, 30 rpm | Q3 |
 | Speed sensor ADC thresholds | `SpdAdcLo`, `SpdAdcHi` (read `spdInLo/Hi`, `spdOutLo/Hi` to set them) | 900 / 1200 mV (for 0.7 / 1.4 V) | bench, REV RC filter |
 | ATF / motor temp sensors | `AtfSource`, `AtfFixed`, `AtfInput`, `AtfRMin/Max` | fixed 40 degC for control until `AtfSource` is set to Sensor; both curves are hard-coded (`AnaConv::AtfTempC` / `MotTempC`, 10 degC Beta tables from Damien's 2 Dec 2026 readings). 6-50 C is measured/fitted; outside that range is extrapolated and provisional | Q4, Damien (which input is oil) |
@@ -888,14 +983,16 @@ parameters to set once the value is known:
 | `SolCurveSet` (id 214) | 0 = Auto, 1 = 330e_Q030, 2 = F11_v058, 3 = v095_8HP90, 4 = v095_8HP45_70 | 0 | Solenoid p->I curves per unit (valve hardware revision). Auto = the row's default. `solSetAct` shows the one in use. |
 | `Ch7Mode` | 0 = Variant, 1 = TCC, 2 = K0, 3 = ForceOpen | 0 | Channel 7 (K0 / TCC slot): F11 lock-up, 330e K0 (held at `K0Press`, 0 = open), or always open on either gearbox. `ch7Act` shows the result. |
 | `ManualGear` | 0 = Selector, 1 = P, 2 = R, 3 = N, 4..11 = 1st..8th | 0 | Manual mode only: picks P / R / N or a gear in D instead of the selector. Gear-in from N follows the same rule as D (1st when slow, a gear for the speed when moving, R only at a standstill), then the TCU steps one gear at a time, each step inside `ManMinRpm` / `ManMaxRpm` (it waits rather than force a step), with the engage output-speed limit, `TopGear`, the CAN-loss rules and the interlock unchanged. Tips are ignored while a gear is picked. |
-| `DriveMode` | 0 = Normal, 1 = Sport, 2 = Track | 0 | See "Drive modes" below. |
+| `DriveMode` | 0 = Normal, 1 = Sport, 2 = Track, 3 = NormalOEM | 0 | See "Drive modes" below. On the 330e Normal is the EV (`_EL`) set and NormalOEM the plain Normal set. |
 | `EcuType` | 0 = None/VCU | 0 | Placeholder: which CAN1 protocol (`canif.cpp`). OEM engine ECUs will be added later. |
 | `ShifterType` | 0 = BMW_GWS, 1 = Analog, 2 = BMW_E65, 3 = JLR_G1, 4 = JLR_G2, 5 = PKP2300, 6 = VCU_Frame | 0 | CAN gear levers: see "CAN gear levers". Until a lever's own frames are seen (and always with 6 = VCU_Frame) the placeholder VCU frame is used: selector in byte 0 and tips in byte 6 of the 0x300 frame. Analog **placeholder mapping**: `park_in` high = P; `notpark_in` high = R/N/D from `ana_in` (below `ShAnaR` = R, below `ShAnaN` = N, else D); both or neither high, or `ana_in` outside `ShAnaMin..Max` = N plus a `SHIFTER` fault; `din1` = tip up, `din2` = tip down. Inputs must be stable for 20 ms. |
 | `ShiftMode` (replaces `GearSelMode`) | 0 = Auto, 1 = Manual, 2 = VCU | 0 | Auto: TCU shifts on `AutoUpRpm` / `AutoDownRpm`. Manual: one gear per tip; a tip down is refused if the lower gear would put the input above `ManMaxRpm`, a tip up if the higher gear would put it below `ManMinRpm`; the lugging downshift (`AutoDownRpm`) still happens on its own; interlock, `TopGear` and CAN-loss rules are unchanged. VCU: the gear request in byte 1 of the CAN frame (the old default). Tips (shifter or the 12 V up / down inputs, debounced over `Tip12Deb`, one gear per press) act in Manual, and in Auto only with `TipOverride` > 0: a tip shifts one gear and Auto stays off for that many ms. Never in VCU mode. |
 
 ### Drive modes
 
-`DriveMode` (category "Drive Modes"). Normal is the calibration as it is.
+`DriveMode` (category "Drive Modes"). Normal is the calibration as it is
+(330e: the EV set, see "Shift logic changes"; NormalOEM = the plain
+Normal tables).
 Sport and Track use the **OEM Sport tables from Q030** (every `*SPORT*`
 label for the shift and fill maps, Normal where a map has none; Track
 uses the same Sport tables). On the F11 row, Sport and Track run the F11's
@@ -939,6 +1036,7 @@ retired ids stay free and no id changes its name).
 | TLE92466ED | `drvFlags0` / `drvFlags1` (FB_STAT bits 15:0 of IC10 / IC11), `tleSup` (1 IC10 / 2 IC11 not in Mission Mode, 4 VBAT, 8 VIO, 16 VDD, 32 over-temperature, 64 clock, 128 SPI error, 256 chip reset, 512 chip put back into Mission Mode), `tleVbat` (IC10's VBAT, mV), `tleTemp` (hottest chip, C), `tleComErr` (SPI errors since start) |
 | Temperatures | `atfTemp` oil/sump, `motTemp` motor (other TempIn pin), `atfOhm` / `motOhm`, `tBoard` (board NTC when valid, else the STM32 die sensor, uncalibrated, about +-20 C), `tBoardSrc` (0 Die, 1 NTC), `lpTempRaw` pump (raw only) |
 | Speeds | `nIn` n_t, `nOut` n_ab, `nAux` n6 (rpm), `ratio` n_t / n_ab x 1000, `slip` n_t - sync of the current gear (rpm) |
+| Shift | `shiftMs`, `shiftRes` (0 OK, 1 Timeout, 2 AbortBack, 3 AbortFwd, 4 Safe), `slipMs`, `flareRpm`, `tqLatMs`, `mtHyd` (see "Shift logic changes") |
 | Gear | `giGear` (gear picked for gear-in from N; N = none or waiting), `gear`, `target`, `selGear` (ManualGear / VCU request, else the TCU target; N in P/N, R in R), `opmode`, `zkzu`, `zkab`, `engphase`, `inertia`, `drvMode`, `shiftMd` |
 | Line pressure | `pSys` requested, `pSysMeas` measured (-1: no sensor on the board) |
 | LIN pump | `lpState`, `lpRpm`, `lpCurr`, `lpVolt`, `lpEb0`, `lpEb1`, `lpClass`, `lpBusFlt` |
