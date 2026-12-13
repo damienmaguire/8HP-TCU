@@ -78,9 +78,16 @@ Usage:
   python3 tools/gen_cal.py --q030 <330e_Q030_cal_full.json> \
           --f11 <f11_sas_eds_cal.json> --v095 <cal_v095 dir> [--set normal|el]
 
---set el uses the "_EL" (electric-drive) copy of a table where one exists
-and falls back to the normal table otherwise (open question Q7 in Ian's
-spec). The default is the Normal programme set.
+--set el uses the "_EL" (electric-drive) copy of EVERY table where one
+exists and falls back to the normal table otherwise (open question Q7 in
+Ian's spec). The default is the Normal programme set.
+
+EV set (calUpEv / calDownEv, always generated): Normal hydraulics plus the
+_EL copy of the EV_LABELS items only (slip target and torque intervention).
+It is the 330e default (DriveMode Normal); DriveMode NormalOEM gives the
+plain Normal tables. Ian's caution [I]: the *SP labels belong to the
+second (nested) shift instance, not to Sport, so the Sport set uses only
+the *SPORT labels (sport_name below) and never *SP.
 """
 import argparse
 import re
@@ -132,6 +139,17 @@ UP_FIELDS = [
     ("ndglsneghs", "KL_NDGLSNEGHS", "C"),
     ("mehaupt", "KF_MEHAUPT", "M"),
     ("t_ramee", "T_RAMEE", "V"),
+    # Added 13 Dec 2026 for the shift-phase work (Ian's FINDINGS 4-5). All
+    # are in the full Q030 export already; nothing here is typed by hand.
+    ("pofmtcg", "KF_POFMTCG", "M"),        # fill pressure offset (x m_t, y temp)
+    ("pgofmt", "KL_PGOFMT", "C"),          # fill offset gradient (x m_t)
+    ("pokzumtcg", "KF_POKZUMTCG", "M"),    # shift pressure offset (x m_t, y temp)
+    ("pokzuflare", "KL_POKZUFLARE", "C"),  # anti-flare offset (x slip rpm)
+    ("tvmea", "KF_TVMEA", "M"),            # torque cut start delay (x n_t, y m_t)
+    ("tvcgmea", "KL_TVCGMEA", "C"),        # cold add-on to that delay (x temp)
+    ("t_fmehauptposa", "T_FMEHAUPTPOSA", "V"),  # torque cut ramp-in time
+    ("tsynmtmehaupte", "KL_TSYNMTMEHAUPTE", "C"),  # cut ends this long before sync (x m_t)
+    ("ftsynntmehaupte", "KF_FTSYNNTMEHAUPTE", "M"),  # fade factor % (x t_syn, y n_t)
 ]
 
 DOWN_FIELDS = [
@@ -168,6 +186,15 @@ DOWN_FIELDS = [
     ("tohkabmtnt", "KF_TOHKABMTNT", "M"),
     ("f_trahkab", "F_TRAHKAB", "V"),
     ("f_prahkab", "F_PRAHKAB", "V"),
+    # Added 13 Dec 2026 (see UP_FIELDS).
+    ("t_ramee", "T_RAMEE", "V"),                    # torque ramp-out at shift end
+    ("tvmtnmotmehaupt", "KF_TVMTNMOTMEHAUPT", "M"),  # torque add start (x m_t, y n_mot)
+    ("fmtmehaupta", "KF_FMTMEHAUPTA", "M"),        # add ramp-in factor % (x ms, y m_t)
+    ("tsynntkfmtmehaupte", "KF_TSYNNTKFMTMEHAUPTE", "M"),  # add ends before sync (x n_t, y m_t)
+    ("tsynmenacha", "KF_TSYNMENACHA", "M"),        # post trim starts before sync (x n_t, y m_t)
+    ("fmenache", "KL_FMENACHE", "C"),              # post trim fade factor % (x ms)
+    ("pgokzu", "KL_PGOKZU", "C"),                  # on-coming standby gradient (x m_t)
+    ("tsyncgrakzu", "KL_TSYNCGRAKZU", "C"),        # on-coming hold offset start (x temp)
 ]
 
 CLUTCH_FIELDS = [
@@ -177,7 +204,18 @@ CLUTCH_FIELDS = [
     ("pfhyscg", "KL_PFHYSCG_", "C"),
     ("tosfhs", "KF_TOSFHS_", "M"),
     ("tosfrs", "KF_TOSFRS_", "M"),
+    ("tentleer", "KF_TENTLEER_", "M"),  # drain time (x temp, y speed rpm [H which shaft])
 ]
+
+# EV set (Damien, 13 Dec 2026): Normal hydraulics, but these labels come
+# from the "_EL" (electric drive) copy where Q030 has one. Everything else,
+# including every pressure, fill and ramp, stays Normal.
+EV_LABELS = ["KF_WTSGLS", "KF_MEHAUPT", "KF_MENACH", "KF_TVMEA",
+             "KL_TSYNMTMEHAUPTE", "KF_FTSYNNTMEHAUPTE", "T_RAMEE"]
+
+# Factors with unit "[-]" (0..1 in the A2L) are stored as percent, like F_
+# items, so they survive the conversion to integers.
+PCT_FACTORS = ("KF_FTSYNNTMEHAUPTE", "KL_FMENACHE", "KF_FMTMEHAUPTA")
 
 # Gear-in from N, in the firmware's table order: R first, then 1..8, so the
 # index of a forward gear is the gear number (calEngage[GEAR_IDX]).
@@ -356,7 +394,7 @@ def q030_items(path):
         if x["type"] not in ("VALUE", "CURVE", "MAP"):
             continue
         unit = x.get("unit") or ""
-        if unit == "[-]" and x["name"].startswith("F_"):
+        if unit == "[-]" and x["name"].startswith(("F_",) + PCT_FACTORS):
             unit = "[-]%"
         out.append({
             "name": x["name"], "addr": x["addr"], "type": x["type"],
@@ -407,6 +445,45 @@ class SportGen(Gen):
         return "{\n" + "\n".join(parts) + "\n}"
 
 
+class EvGen(SportGen):
+    """SportGen that can also build the EV set: an _EL label where Q030 has
+    one for an EV_LABELS item, otherwise a reference to the Normal arrays
+    (no copy, so the EV set costs little flash)."""
+
+    def __init__(self, items, use_el):
+        SportGen.__init__(self, items, use_el)
+        self.ev_hits = []
+
+    def ref_init(self, name, kind, cname):
+        """Initialiser pointing at arrays emitted earlier under cname."""
+        x = self.get(name)
+        if kind == "V":
+            return self.value(name)[0]
+        if kind == "C":
+            return "{%d, %s_x, %s_y}" % (len(x["axes"][0][1]), cname, cname)
+        return "{%d, %d, %s_x, %s_y, %s_z}" % (len(x["axes"][0][1]), len(x["axes"][1][1]),
+                                               cname, cname, cname)
+
+    def struct_init_ev(self, fields, suffix, prefix_ev, prefix_normal):
+        parts = []
+        for field, a2l, kind in fields:
+            el = a2l + suffix + "_EL"
+            if a2l in EV_LABELS and el in self.by:
+                self.ev_hits.append(el)
+                cname = "%s_%s" % (prefix_ev, field)
+                if kind == "V":
+                    v, src = self.value(el)
+                    parts.append("   %d, // %s %s (EV: _EL)" % (v, field, src))
+                elif kind == "C":
+                    parts.append("   %s, // %s (EV: _EL)" % (self.curve(el, cname), field))
+                else:
+                    parts.append("   %s, // %s (EV: _EL)" % (self.map(el, cname), field))
+            else:
+                init = self.ref_init(a2l + suffix, kind, "%s_%s" % (prefix_normal, field))
+                parts.append("   %s, // %s (Normal)" % (init, field))
+        return "{\n" + "\n".join(parts) + "\n}"
+
+
 class Q030RefGen(SportGen):
     """Builds the same initialisers as the 330e generator but emits no
     arrays: it only notes the extern declarations of the 330e arrays."""
@@ -446,7 +523,7 @@ def write(rel, lines):
 # cal_330e: Normal + Sport from Q030
 
 def gen_330e(items, args):
-    g = SportGen(items, args.set == "el")
+    g = EvGen(items, args.set == "el")
     g.export = True
     inits = {}
     inits["up"] = [g.struct_init(UP_FIELDS, p, "up%s" % p) for p in UP_PAIRS]
@@ -480,6 +557,12 @@ def gen_330e(items, args):
     inits["clutch_sp"] = [g.struct_init_sport(CLUTCH_FIELDS, c, "cls%s" % c) for c in CLUTCHES]
     if not g.sport_hits:
         sys.exit("no OEM Sport labels found")
+    # EV set: Normal hydraulics + _EL slip target and torque intervention.
+    g.out.append("// ---- EV set (Normal hydraulics, _EL copies of EV_LABELS) ----")
+    inits["up_ev"] = [g.struct_init_ev(UP_FIELDS, p, "upe%s" % p, "up%s" % p) for p in UP_PAIRS]
+    inits["down_ev"] = [g.struct_init_ev(DOWN_FIELDS, p, "dne%s" % p, "dn%s" % p) for p in DOWN_PAIRS]
+    if not g.ev_hits:
+        sys.exit("no _EL labels found for the EV set")
 
     gen_note = ("/* GENERATED by tools/gen_cal.py from 330e_Q030_cal_full.json "
                 "(EPK = A2L build, exact labels [C]; programme set: %s).\n"
@@ -512,6 +595,12 @@ def gen_330e(items, args):
             "extern const DownShiftCal calDownSport[CAL_NUM_PAIRS];",
             "extern const ClutchFillCal calClutchSport[5];",
             "#define CAL_SPORT_LABELS %d // items with their own SPORT label" % len(g.sport_hits),
+            "/* EV set (the 330e default, Damien 13 Dec 2026): Normal hydraulics with the",
+            " * _EL copy of KF_WTSGLS, KF_MEHAUPT, KF_MENACH, KF_TVMEA, KL_TSYNMTMEHAUPTE,",
+            " * KF_FTSYNNTMEHAUPTE and T_RAMEE where Q030 has one (Normal otherwise). */",
+            "extern const UpShiftCal calUpEv[CAL_NUM_PAIRS];",
+            "extern const DownShiftCal calDownEv[CAL_NUM_PAIRS];",
+            "#define CAL_EV_LABELS %d // items taken from an _EL label" % len(g.ev_hits),
             "",
             "/* 330e virtual-turbine k-factors (TurbineSpeedVirtualIn): n_TuVirt =",
             " * k_n6 n6 + k_nab n_ab (+ k_nmot n_mot) [I]. x10000, on the A2L index axis.",
@@ -534,12 +623,14 @@ def gen_330e(items, args):
     src.append("const UpShiftCal calUpSport[CAL_NUM_PAIRS] = {\n" + ",\n".join(inits["up_sp"]) + "\n};\n")
     src.append("const DownShiftCal calDownSport[CAL_NUM_PAIRS] = {\n" + ",\n".join(inits["down_sp"]) + "\n};\n")
     src.append("const ClutchFillCal calClutchSport[5] = {\n" + ",\n".join(inits["clutch_sp"]) + "\n};\n")
+    src.append("const UpShiftCal calUpEv[CAL_NUM_PAIRS] = {\n" + ",\n".join(inits["up_ev"]) + "\n};\n")
+    src.append("const DownShiftCal calDownEv[CAL_NUM_PAIRS] = {\n" + ",\n".join(inits["down_ev"]) + "\n};\n")
     src.append("const CalN6 calN6 = {\n" + "\n".join(n6_parts) + "\n};\n")
     src.append("// %d calibration values from %d items.\n" % (g.count, len(g.used)))
     write("include/cal_330e.h", hdr)
     write("src/cal_330e.cpp", src)
-    print("cal_330e: %d values from %d items, %d Sport labels"
-          % (g.count, len(g.used), len(g.sport_hits)))
+    print("cal_330e: %d values from %d items, %d Sport labels, %d EV (_EL) labels"
+          % (g.count, len(g.used), len(g.sport_hits), len(g.ev_hits)))
 
 
 # ---------------------------------------------------------------------------
@@ -1015,7 +1106,90 @@ def main():
     gen_330e(items, args)
     f11 = gen_v095(args, items)
     gen_f11(f11, args, items)
+    dedupe_tables()
     gen_sig()
+
+
+# ---------------------------------------------------------------------------
+# Shared tables. Many generated arrays hold exactly the same numbers (an
+# axis used by several maps, a Sport or EV table equal to Normal, a flat
+# map repeated for every clutch, an F11 table equal to the 330e one).
+# Storing each set of numbers once saves about 30 KB of flash, which the
+# 13 Dec 2026 tables need to fit in the STM32F107's 244 KB. Nothing changes
+# for the firmware: a table that pointed at a copy now points at the
+# original, with the same values.
+
+DEF_RE = re.compile(r"^(static |extern )?const (int16_t|int32_t|uint16_t|uint8_t) "
+                    r"(\w+)\[\] = \{([^}]*)\};$", re.M)
+SAME_MARK = ": same values as "
+
+
+def dedupe_tables():
+    texts = {}
+    for rel in SIG_FILES:
+        texts[rel] = open(os.path.join(ROOT, rel)).read()
+    canon = {}     # (type, values) -> original name
+    alias = {}     # duplicate name -> original name
+    where = {}     # original name -> (file, type)
+    for rel in SIG_FILES:
+        def repl(m):
+            typ, name, vals = m.group(2), m.group(3), m.group(4)
+            key = (typ, re.sub(r"\s+", "", vals))
+            if key in canon:
+                alias[name] = canon[key]
+                return "// %s%s%s" % (name, SAME_MARK, canon[key])
+            canon[key] = name
+            where[name] = (rel, typ)
+            return m.group(0)
+        texts[rel] = DEF_RE.sub(repl, texts[rel])
+    if not alias:
+        return
+    word = re.compile(r"\b(" + "|".join(sorted(alias, key=len, reverse=True)) + r")\b")
+    for rel in SIG_FILES:
+        out = []
+        for line in texts[rel].split("\n"):
+            if line.startswith("// ") and SAME_MARK in line:
+                out.append(line)
+                continue
+            out.append(word.sub(lambda m: alias[m.group(1)], line))
+        texts[rel] = "\n".join(out)
+    # An original now used from another file needs external linkage in its
+    # own file and a declaration in the file that uses it.
+    needs = {}
+    for rel in SIG_FILES:
+        needs[rel] = []
+        for name, (home, typ) in where.items():
+            if home != rel and re.search(r"\b%s\b" % name, texts[rel]):
+                needs[rel].append((name, home, typ))
+    for rel in SIG_FILES:
+        for name, home, typ in needs[rel]:
+            texts[home] = re.sub(r"^static const %s %s\[\] =" % (typ, name),
+                                 "extern const %s %s[] =" % (typ, name),
+                                 texts[home], flags=re.M)
+    for rel in SIG_FILES:
+        local = {n for n, (h, _) in where.items() if h == rel}
+        seen = set()
+        kept = []
+        for line in texts[rel].split("\n"):
+            m = re.match(r"^extern const \w+ (\w+)\[\];$", line)
+            if m:
+                if m.group(1) in local or line in seen:
+                    continue    # repeated, or the table is in this file
+                seen.add(line)
+            kept.append(line)
+        decl = []
+        for name, _, typ in needs[rel]:
+            d = "extern const %s %s[];" % (typ, name)
+            if d not in seen:
+                decl.append(d)
+        if decl:
+            last_inc = max(i for i, l in enumerate(kept) if l.startswith("#include"))
+            kept[last_inc + 1:last_inc + 1] = decl
+        texts[rel] = "\n".join(kept)
+    for rel in SIG_FILES:
+        with open(os.path.join(ROOT, rel), "w") as f:
+            f.write(texts[rel])
+    print("shared tables: %d duplicate arrays now point at one copy" % len(alias))
 
 
 # ---------------------------------------------------------------------------

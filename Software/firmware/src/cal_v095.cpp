@@ -25,6 +25,27 @@
  * meaning is [I] too. Reference tables are data only (milli-units of the
  * export unit); no output uses them. */
 #include "cal_v095.h"
+extern const int32_t up45_tvcgmea_y[];
+extern const int32_t clA_psfcgmt_z[];
+extern const int32_t clB_psfcgmt_z[];
+extern const int32_t clB_pfcg_y[];
+extern const int32_t clB_tosfhs_z[];
+extern const int32_t clC_psfcgmt_z[];
+extern const int32_t clC_pfcg_y[];
+extern const int32_t clD_pfcg_y[];
+extern const int32_t clE_pfcg_y[];
+extern const int32_t ge8_pgrasyn_y[];
+extern const int16_t eds_vc_x[];
+extern const int16_t f11eds_kva_x[];
+extern const int32_t f11eds_kva_y[];
+extern const int16_t f11eds_kvb_x[];
+extern const int32_t f11eds_kvb_y[];
+extern const int16_t f11eds_kvc_x[];
+extern const int32_t f11eds_kvc_y[];
+extern const int16_t f11eds_kvd_x[];
+extern const int32_t f11eds_kvd_y[];
+extern const int16_t f11eds_tcc_x[];
+extern const int32_t f11eds_tcc_y[];
 
 // KL_EDSKVA cal@0x1a8802 [I]
 static const int16_t v45eds_va_x[] = {0, 10, 500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 7000, 10500};
@@ -33,13 +54,13 @@ static const int32_t v45eds_va_y[] = {500, 2120, 2460, 2790, 3110, 3430, 3740, 4
 static const int16_t v45eds_vb_x[] = {0, 10, 500, 1000, 1500, 2631, 4000, 5500, 7000, 8500, 10700, 13400};
 static const int32_t v45eds_vb_y[] = {500, 2220, 2780, 3340, 3910, 5180, 5440, 5730, 6010, 6300, 6750, 8500};
 // KL_EDSKVC cal@0x1a886c [I]
-static const int16_t v45eds_vc_x[] = {0, 10, 500, 1000, 1500, 2000, 3000, 5000, 7000, 9000, 12500, 16500};
+// v45eds_vc_x: same values as eds_vc_x
 static const int32_t v45eds_vc_y[] = {8500, 7200, 7030, 6850, 6680, 6500, 6140, 5410, 4650, 3870, 2410, 500};
 // KL_EDSKVD cal@0x1a88a0 [I]
-static const int16_t v45eds_vd_x[] = {0, 10, 500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 7000, 10500};
+// v45eds_vd_x: same values as v45eds_va_x
 static const int32_t v45eds_vd_y[] = {8500, 7240, 6940, 6640, 6340, 6030, 5720, 5410, 4780, 4130, 2770, 500};
 // KL_EDSKVE cal@0x1a88d4 [I]
-static const int16_t v45eds_ve_x[] = {0, 10, 500, 1000, 1500, 2000, 3000, 5000, 7000, 9000, 12500, 16500};
+// v45eds_ve_x: same values as eds_vc_x
 static const int32_t v45eds_ve_y[] = {8500, 7250, 7080, 6890, 6710, 6530, 6170, 5430, 4670, 3880, 2440, 500};
 // KL_EDSKVSYS cal@0x1a8908 [I]
 static const int16_t v45eds_vsys_x[] = {4100, 4110, 5000, 6000, 7000, 8500, 10000, 11500, 13000, 15000, 17500, 20000};
@@ -48,35 +69,35 @@ static const int32_t v45eds_vsys_y[] = {8500, 7300, 6950, 6570, 6180, 5610, 5040
 static const int16_t v45eds_vk0_x[] = {0, 10, 500, 1000, 1500, 2000, 3000, 5000, 7000, 9000, 10500, 11817};
 static const int32_t v45eds_vk0_y[] = {500, 2840, 3100, 3350, 3600, 3830, 4290, 5150, 5980, 6860, 7580, 8500};
 // KL_EDSKVA cal@0x1a8802 [I]
-static const int16_t v90eds_va_x[] = {0, 10, 1500, 2000, 2700, 3400, 4100, 4800, 5500, 6500, 7500, 9773};
-static const int32_t v90eds_va_y[] = {500, 1760, 3140, 3490, 3930, 4370, 4790, 5220, 5630, 6220, 6820, 8500};
+// v90eds_va_x: same values as f11eds_kva_x
+// v90eds_va_y: same values as f11eds_kva_y
 // KL_EDSKVB cal@0x1a8838 [I]
-static const int16_t v90eds_vb_x[] = {0, 300, 500, 1000, 1800, 2400, 3000, 5000, 7000, 9000, 11000, 18730};
-static const int32_t v90eds_vb_y[] = {500, 2350, 2680, 3370, 4300, 4970, 5340, 5740, 6100, 6460, 6820, 8500};
+// v90eds_vb_x: same values as f11eds_kvb_x
+// v90eds_vb_y: same values as f11eds_kvb_y
 // KL_EDSKVC cal@0x1a886c [I]
-static const int16_t v90eds_vc_x[] = {0, 10, 1500, 2000, 3000, 4000, 6000, 8000, 10000, 11500, 13000, 14625};
-static const int32_t v90eds_vc_y[] = {8500, 7490, 6640, 6420, 6020, 5610, 4800, 3980, 3120, 2440, 1700, 500};
+// v90eds_vc_x: same values as f11eds_kvc_x
+// v90eds_vc_y: same values as f11eds_kvc_y
 // KL_EDSKVD cal@0x1a88a0 [I]
-static const int16_t v90eds_vd_x[] = {0, 10, 1500, 2000, 2600, 3200, 3800, 4500, 5200, 5900, 6600, 8778};
-static const int32_t v90eds_vd_y[] = {8500, 7490, 6220, 5880, 5480, 5070, 4660, 4180, 3700, 3200, 2670, 500};
+// v90eds_vd_x: same values as f11eds_kvd_x
+// v90eds_vd_y: same values as f11eds_kvd_y
 // KL_EDSKVE cal@0x1a88d4 [I]
-static const int16_t v90eds_ve_x[] = {0, 10, 1500, 2000, 3000, 4000, 6000, 8000, 10000, 11500, 13000, 14625};
-static const int32_t v90eds_ve_y[] = {8500, 7490, 6640, 6420, 6020, 5610, 4800, 3980, 3120, 2440, 1700, 500};
+// v90eds_ve_x: same values as f11eds_kvc_x
+// v90eds_ve_y: same values as f11eds_kvc_y
 // KL_EDSKVSYS cal@0x1a8908 [I]
 static const int16_t v90eds_vsys_x[] = {5323, 5500, 6000, 7000, 8000, 9000, 11000, 12000, 13000, 14000, 16000, 17901};
 static const int32_t v90eds_vsys_y[] = {8500, 7320, 6960, 6440, 5970, 5500, 4550, 4070, 3590, 3080, 2010, 500};
 // KL_EDSKVK0 cal@0x1a893c [I]
-static const int16_t v90eds_vk0_x[] = {279, 280, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 10000, 11000, 12484};
-static const int32_t v90eds_vk0_y[] = {500, 3070, 3860, 4290, 4710, 5120, 5530, 5930, 6340, 7190, 7690, 8500};
+// v90eds_vk0_x: same values as f11eds_tcc_x
+// v90eds_vk0_y: same values as f11eds_tcc_y
 
 static const int32_t ref_a0[] = {0, 100000, 200000, 500000, 1000000, 2550000};
 static const int32_t ref_a1[] = {-20000, 0, 20000, 50000};
 static const int32_t ref_a2[] = {1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000};
 static const int32_t ref_a3[] = {-30000, -20000, -10000, 10000, 40000, 60000, 90000, 110000};
 static const int32_t ref_a4[] = {-56000, -24000, 0, 16000};
-static const int32_t ref_a5[] = {7500, 6000, 5700, 5100, 5025, 4800, 4500, 4500, 7500, 6000, 5700, 5100, 5025, 4800, 4500, 4500, 7500, 6000, 5700, 5100, 5025, 4800, 4500, 4500, 7500, 6000, 5700, 5100, 5025, 4800, 4500, 4500};
+// ref_a5: same values as clC_psfcgmt_z
 static const int32_t ref_a6[] = {-30000, -20000, -10000, 0, 10000, 50000, 90000, 110000};
-static const int32_t ref_a7[] = {6000, 5200, 4200, 3900, 3500, 3500, 3500, 3500, 6000, 5200, 4200, 3900, 3500, 3500, 3500, 3500, 6000, 5200, 4200, 3900, 3500, 3500, 3500, 3500, 6000, 5200, 4200, 3900, 3500, 3500, 3500, 3500};
+// ref_a7: same values as clB_psfcgmt_z
 static const int32_t ref_a8[] = {-20000, -10000, 40000, 80000};
 static const int32_t ref_a9[] = {-48000, 48000, 198000, 300000};
 static const int32_t ref_a10[] = {-5000, 0, 5000, 5000, -5000, 0, 5000, 5000, -5000, 0, 5000, 5000, -5000, 0, 5000, 5000};
@@ -85,7 +106,7 @@ static const int32_t ref_a12[] = {-15000, 70000, 150000, 300000};
 static const int32_t ref_a13[] = {0, 5000, 5000, 10000, 0, 5000, 5000, 10000, 35000, 35000, 37000, 40000, 50000, 50000, 50000, 50000};
 static const int32_t ref_a14[] = {992000, 2500000, 4510000, 7010000};
 static const int32_t ref_a15[] = {-18000, 48000, 198000, 402000};
-static const int32_t ref_a16[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+// ref_a16: same values as clB_tosfhs_z
 static const int32_t ref_a17[] = {992000, 2500000, 4000000, 5500000};
 static const int32_t ref_a18[] = {10000, 10000, 10000, 10000, 20000, 20000, 20000, 20000, 30000, 30000, 30000, 30000, 35000, 35000, 35000, 35000};
 static const int32_t ref_a19[] = {10000, 10000, 10000, 10000, 40000, 40000, 40000, 40000, 50000, 50000, 50000, 50000, 60000, 60000, 60000, 60000};
@@ -103,14 +124,14 @@ static const int32_t ref_a30[] = {0, 40000, 50000, 55000, 50000, 40000, 35000, 5
 static const int32_t ref_a31[] = {800, 1200, 2000, 3000, 4000, 5000, 10000, 11000};
 static const int32_t ref_a32[] = {0, 16000, 24000, 30000, 29000, 23000, 20000, 5000};
 static const int32_t ref_a33[] = {-100000, -50000, 0, 50000, 100000, 150000};
-static const int32_t ref_a34[] = {0, 0, 0, 0, 0, 0};
+// ref_a34: same values as ge8_pgrasyn_y
 static const int32_t ref_a35[] = {-30000, -20000, -10000, 0, 10000, 40000, 70000, 90000, 110000, 120000};
-static const int32_t ref_a36[] = {550, 550, 550, 550, 550, 550, 550, 550, 550, 550};
+// ref_a36: same values as clB_pfcg_y
 static const int32_t ref_a37[] = {-30000, -20000, -10000, 0, 10000, 25000, 40000, 90000, 110000, 130000};
-static const int32_t ref_a38[] = {575, 675, 825, 900, 940, 1000, 900, 850, 850, 900};
-static const int32_t ref_a39[] = {800, 800, 800, 800, 800, 800, 800, 800, 800, 840};
+// ref_a38: same values as clC_pfcg_y
+// ref_a39: same values as clD_pfcg_y
 static const int32_t ref_a40[] = {-30000, -10000, 0, 10000, 25000, 40000, 60000, 90000, 110000, 130000};
-static const int32_t ref_a41[] = {1100, 1100, 1100, 1140, 1200, 1150, 1130, 1100, 1150, 1200};
+// ref_a41: same values as clE_pfcg_y
 static const int32_t ref_a42[] = {2500000, 2750000, 3100000, 3450000};
 static const int32_t ref_a43[] = {500000, 300000, 300000, 0};
 static const int32_t ref_a44[] = {750000, 1000000, 1250000, 1500000, 1750000, 2000000, 3000000, 4500000};
@@ -197,7 +218,7 @@ static const int32_t ref_a124[] = {0, 92000, 183000, 275000, 367000, 458000, 550
 static const int32_t ref_a125[] = {9920000, 24960000, 40000000, 55040000};
 static const int32_t ref_a126[] = {200, 200, 200, 200, 100, 100, 200, 200, 100, 100, 200, 200, 100, 100, 200, 200};
 static const int32_t ref_a127[] = {-200000, -160000, -128000, -104000};
-static const int32_t ref_a128[] = {7500, 6000, 5700, 5400, 5100, 5000, 5000, 5000, 7500, 6000, 5700, 5400, 5100, 5000, 5000, 5000, 7500, 6000, 5700, 5400, 5100, 5000, 5000, 5000, 7500, 6000, 5700, 5400, 5100, 5000, 5000, 5000};
+// ref_a128: same values as clA_psfcgmt_z
 static const int32_t ref_a129[] = {510000, 640000, 1464000, 2456000};
 static const int32_t ref_a130[] = {0, -10000, -10000, 0, 0, -10000, -10000, 0, 0, -10000, -10000, 0, 0, -10000, -10000, 0};
 static const int32_t ref_a131[] = {410000, 640000, 952000, 1464000};
@@ -220,7 +241,7 @@ static const int32_t ref_a147[] = {10000, 10000, 20000, 20000, 10000, 0, 10000, 
 static const int32_t ref_a148[] = {0, 102, 153, 217};
 static const int32_t ref_a149[] = {150000, 100000, 50000, 30000};
 static const int32_t ref_a150[] = {60000, 80000, 110000, 130000};
-static const int32_t ref_a151[] = {0, 0, 0, 0};
+// ref_a151: same values as up45_tvcgmea_y
 static const int32_t ref_a152[] = {-30000, -20000, -10000, 0, 10000, 40000, 50000, 70000, 110000, 130000};
 static const int32_t ref_a153[] = {100, 200, 350, 500, 500, 500, 500, 500, 500, 500};
 static const int32_t ref_a154[] = {-40000, -27000, 49000, 139000, 164000};
@@ -295,71 +316,71 @@ static const int32_t ref_a221[] = {0, 183000, 367000, 550000, 733000, 916000, 11
 const CalCurve calV095Eds45[7] = {
    {12, v45eds_va_x, v45eds_va_y},
    {12, v45eds_vb_x, v45eds_vb_y},
-   {12, v45eds_vc_x, v45eds_vc_y},
-   {12, v45eds_vd_x, v45eds_vd_y},
-   {12, v45eds_ve_x, v45eds_ve_y},
+   {12, eds_vc_x, v45eds_vc_y},
+   {12, v45eds_va_x, v45eds_vd_y},
+   {12, eds_vc_x, v45eds_ve_y},
    {12, v45eds_vsys_x, v45eds_vsys_y},
    {12, v45eds_vk0_x, v45eds_vk0_y}
 };
 
 const CalCurve calV095Eds90[7] = {
-   {12, v90eds_va_x, v90eds_va_y},
-   {12, v90eds_vb_x, v90eds_vb_y},
-   {12, v90eds_vc_x, v90eds_vc_y},
-   {12, v90eds_vd_x, v90eds_vd_y},
-   {12, v90eds_ve_x, v90eds_ve_y},
+   {12, f11eds_kva_x, f11eds_kva_y},
+   {12, f11eds_kvb_x, f11eds_kvb_y},
+   {12, f11eds_kvc_x, f11eds_kvc_y},
+   {12, f11eds_kvd_x, f11eds_kvd_y},
+   {12, f11eds_kvc_x, f11eds_kvc_y},
    {12, v90eds_vsys_x, v90eds_vsys_y},
-   {12, v90eds_vk0_x, v90eds_vk0_y}
+   {12, f11eds_tcc_x, f11eds_tcc_y}
 };
 
 static const CalRef refQ030[] = {
    {"KF_FKOLBENPOSKORGA_B", "[-]", 'C', 2, 6, 4, ref_a0, ref_a1, ref_a2},
    {"KF_FKOLBENPOSKOR_B", "[-]", 'C', 2, 6, 4, ref_a0, ref_a1, ref_a2},
-   {"KF_PSFCGMTFUELLOPT_C", "[bar]", 'C', 2, 8, 4, ref_a3, ref_a4, ref_a5},
-   {"KF_PSFCGMTFUELLRED_C", "[bar]", 'C', 2, 8, 4, ref_a3, ref_a4, ref_a5},
-   {"KF_PSFCGMT_B", "[bar]", 'C', 2, 8, 4, ref_a6, ref_a4, ref_a7},
-   {"KF_PSFCGMT_C", "[bar]", 'C', 2, 8, 4, ref_a3, ref_a4, ref_a5},
+   {"KF_PSFCGMTFUELLOPT_C", "[bar]", 'C', 2, 8, 4, ref_a3, ref_a4, clC_psfcgmt_z},
+   {"KF_PSFCGMTFUELLRED_C", "[bar]", 'C', 2, 8, 4, ref_a3, ref_a4, clC_psfcgmt_z},
+   {"KF_PSFCGMT_B", "[bar]", 'C', 2, 8, 4, ref_a6, ref_a4, clB_psfcgmt_z},
+   {"KF_PSFCGMT_C", "[bar]", 'C', 2, 8, 4, ref_a3, ref_a4, clC_psfcgmt_z},
    {"KF_TOSFGE_B", "[ms]", 'C', 2, 4, 4, ref_a8, ref_a9, ref_a10},
    {"KF_TOSFGE_D", "[ms]", 'C', 2, 4, 4, ref_a11, ref_a12, ref_a13},
-   {"KF_TOSFHSFUELLOPT_B", "[ms]", 'C', 2, 4, 4, ref_a14, ref_a15, ref_a16},
+   {"KF_TOSFHSFUELLOPT_B", "[ms]", 'C', 2, 4, 4, ref_a14, ref_a15, clB_tosfhs_z},
    {"KF_TOSFHSFUELLOPT_D", "[ms]", 'C', 2, 4, 4, ref_a17, ref_a9, ref_a18},
-   {"KF_TOSFHSSPORT_B", "[ms]", 'C', 2, 4, 4, ref_a17, ref_a9, ref_a16},
+   {"KF_TOSFHSSPORT_B", "[ms]", 'C', 2, 4, 4, ref_a17, ref_a9, clB_tosfhs_z},
    {"KF_TOSFHSSPORT_D", "[ms]", 'C', 2, 4, 4, ref_a17, ref_a9, ref_a19},
-   {"KF_TOSFHSSP_B", "[ms]", 'C', 2, 4, 4, ref_a14, ref_a20, ref_a16},
+   {"KF_TOSFHSSP_B", "[ms]", 'C', 2, 4, 4, ref_a14, ref_a20, clB_tosfhs_z},
    {"KF_TOSFHSSP_D", "[ms]", 'C', 2, 4, 4, ref_a21, ref_a9, ref_a22},
-   {"KF_TOSFHS_B", "[ms]", 'C', 2, 4, 4, ref_a17, ref_a9, ref_a16},
-   {"KF_TOSFHS_B_EL", "[ms]", 'C', 2, 4, 4, ref_a17, ref_a9, ref_a16},
+   {"KF_TOSFHS_B", "[ms]", 'C', 2, 4, 4, ref_a17, ref_a9, clB_tosfhs_z},
+   {"KF_TOSFHS_B_EL", "[ms]", 'C', 2, 4, 4, ref_a17, ref_a9, clB_tosfhs_z},
    {"KF_TOSFHS_D", "[ms]", 'C', 2, 4, 4, ref_a21, ref_a9, ref_a23},
    {"KF_TOSFHS_D_EL", "[ms]", 'C', 2, 4, 4, ref_a21, ref_a9, ref_a23},
    {"KF_TOSFRS_B", "[ms]", 'C', 2, 4, 4, ref_a24, ref_a25, ref_a26},
    {"KF_TOSFRS_B_EL", "[ms]", 'C', 2, 4, 4, ref_a24, ref_a25, ref_a26},
-   {"KF_TOSFRS_D", "[ms]", 'C', 2, 4, 4, ref_a27, ref_a28, ref_a16},
-   {"KF_TOSFRS_D_EL", "[ms]", 'C', 2, 4, 4, ref_a27, ref_a28, ref_a16},
+   {"KF_TOSFRS_D", "[ms]", 'C', 2, 4, 4, ref_a27, ref_a28, clB_tosfhs_z},
+   {"KF_TOSFRS_D_EL", "[ms]", 'C', 2, 4, 4, ref_a27, ref_a28, clB_tosfhs_z},
    {"KL_HYSB_KPL_A_HYSKOMP", "[Nm]", 'C', 1, 8, 1, ref_a29, 0, ref_a30},
    {"KL_HYSB_KPL_B_HYSKOMP", "[Nm]", 'C', 1, 8, 1, ref_a31, 0, ref_a32},
    {"KL_HYSB_KPL_C_HYSKOMP", "[Nm]", 'C', 1, 8, 1, ref_a29, 0, ref_a30},
    {"KL_HYSB_KPL_D_HYSKOMP", "[Nm]", 'C', 1, 8, 1, ref_a29, 0, ref_a30},
-   {"KL_MOMOTMAXNDRSS32", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSS43", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSS54", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSS65", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSS76", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSS87", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSSSP31", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSSSP42", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSSSP51", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSSSP53", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSSSP63", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSSSP64", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSSSP71", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSSSP75", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSSSP82", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSSSP84", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_MOMOTMAXNDRSSSP86", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ref_a34},
-   {"KL_PFCGGA_B", "[bar]", 'C', 1, 10, 1, ref_a35, 0, ref_a36},
-   {"KL_PFCGGA_C", "[bar]", 'C', 1, 10, 1, ref_a37, 0, ref_a38},
-   {"KL_PFCGGA_D", "[bar]", 'C', 1, 10, 1, ref_a37, 0, ref_a39},
-   {"KL_PFCGGA_E", "[bar]", 'C', 1, 10, 1, ref_a40, 0, ref_a41},
+   {"KL_MOMOTMAXNDRSS32", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSS43", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSS54", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSS65", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSS76", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSS87", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSSSP31", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSSSP42", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSSSP51", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSSSP53", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSSSP63", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSSSP64", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSSSP71", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSSSP75", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSSSP82", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSSSP84", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_MOMOTMAXNDRSSSP86", "[Nm]", 'C', 1, 6, 1, ref_a33, 0, ge8_pgrasyn_y},
+   {"KL_PFCGGA_B", "[bar]", 'C', 1, 10, 1, ref_a35, 0, clB_pfcg_y},
+   {"KL_PFCGGA_C", "[bar]", 'C', 1, 10, 1, ref_a37, 0, clC_pfcg_y},
+   {"KL_PFCGGA_D", "[bar]", 'C', 1, 10, 1, ref_a37, 0, clD_pfcg_y},
+   {"KL_PFCGGA_E", "[bar]", 'C', 1, 10, 1, ref_a40, 0, clE_pfcg_y},
    {"KL_RGANGLIMIT", "[Nm]", 'C', 1, 4, 1, ref_a42, 0, ref_a43},
    {"KL_TOSFNKFUELLOPT_K0", "[ms]", 'C', 1, 8, 1, ref_a44, 0, ref_a45},
    {"KL_TOSFNKFUELLRED_D", "[ms]", 'C', 1, 8, 1, ref_a46, 0, ref_a47},
@@ -381,7 +402,7 @@ static const CalRef refF11N47[] = {
    {"KF_FKOLBENPOSKOR_B", "[-]", 'I', 2, 4, 4, ref_a64, ref_a28, ref_a65},
    {"KF_PSFCGMTFUELLOPT_C", "[bar]", 'I', 2, 8, 4, ref_a66, ref_a67, ref_a68},
    {"KF_PSFCGMTFUELLRED_C", "[bar]", 'I', 2, 8, 4, ref_a66, ref_a67, ref_a68},
-   {"KF_PSFCGMT_B", "[bar]", 'I', 2, 4, 4, ref_a69, ref_a70, ref_a16},
+   {"KF_PSFCGMT_B", "[bar]", 'I', 2, 4, 4, ref_a69, ref_a70, clB_tosfhs_z},
    {"KF_PSFCGMT_C", "[bar]", 'I', 2, 8, 4, ref_a66, ref_a67, ref_a68},
    {"KF_TOSFGE_B", "[ms]", 'I', 2, 4, 4, ref_a71, ref_a9, ref_a72},
    {"KF_TOSFGE_D", "[ms]", 'I', 2, 4, 4, ref_a73, ref_a9, ref_a74},
@@ -391,7 +412,7 @@ static const CalRef refF11N47[] = {
    {"KF_TOSFHSSPORT_D", "[ms]", 'I', 2, 4, 4, ref_a21, ref_a82, ref_a83},
    {"KF_TOSFHSSP_B", "[ms]", 'I', 2, 4, 4, ref_a80, ref_a84, ref_a85},
    {"KF_TOSFHSSP_D", "[ms]", 'I', 2, 4, 4, ref_a77, ref_a78, ref_a79},
-   {"KF_TOSFHS_B", "[ms]", 'I', 2, 4, 4, ref_a86, ref_a9, ref_a16},
+   {"KF_TOSFHS_B", "[ms]", 'I', 2, 4, 4, ref_a86, ref_a9, clB_tosfhs_z},
    {"KF_TOSFHS_B_EL", "[ms]", 'I', 2, 4, 4, ref_a80, ref_a84, ref_a85},
    {"KF_TOSFHS_D", "[ms]", 'I', 2, 4, 4, ref_a87, ref_a9, ref_a74},
    {"KF_TOSFHS_D_EL", "[ms]", 'I', 2, 4, 4, ref_a88, ref_a78, ref_a89},
@@ -443,10 +464,10 @@ static const CalRef refF11N47[] = {
 static const CalRef refN57[] = {
    {"KF_FKOLBENPOSKORGA_B", "[-]", 'I', 2, 4, 4, ref_a125, ref_a9, ref_a126},
    {"KF_FKOLBENPOSKOR_B", "[-]", 'I', 2, 4, 4, ref_a125, ref_a9, ref_a126},
-   {"KF_PSFCGMTFUELLOPT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, ref_a128},
-   {"KF_PSFCGMTFUELLRED_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, ref_a128},
-   {"KF_PSFCGMT_B", "[bar]", 'I', 2, 4, 4, ref_a69, ref_a70, ref_a16},
-   {"KF_PSFCGMT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, ref_a128},
+   {"KF_PSFCGMTFUELLOPT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, clA_psfcgmt_z},
+   {"KF_PSFCGMTFUELLRED_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, clA_psfcgmt_z},
+   {"KF_PSFCGMT_B", "[bar]", 'I', 2, 4, 4, ref_a69, ref_a70, clB_tosfhs_z},
+   {"KF_PSFCGMT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, clA_psfcgmt_z},
    {"KF_TOSFGE_B", "[ms]", 'I', 2, 4, 4, ref_a129, ref_a9, ref_a130},
    {"KF_TOSFGE_D", "[ms]", 'I', 2, 4, 4, ref_a131, ref_a9, ref_a132},
    {"KF_TOSFHSFUELLOPT_B", "[ms]", 'I', 2, 4, 4, ref_a21, ref_a9, ref_a133},
@@ -467,23 +488,23 @@ static const CalRef refN57[] = {
    {"KL_HYSB_KPL_B_HYSKOMP", "[Nm]", 'I', 1, 4, 1, ref_a148, 0, ref_a149},
    {"KL_HYSB_KPL_C_HYSKOMP", "[Nm]", 'I', 1, 4, 1, ref_a148, 0, ref_a149},
    {"KL_HYSB_KPL_D_HYSKOMP", "[Nm]", 'I', 1, 4, 1, ref_a148, 0, ref_a149},
-   {"KL_MOMOTMAXNDRSS32", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSS43", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSS54", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSS65", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSS76", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSS87", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP31", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP42", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP51", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP53", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP63", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP64", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP71", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP75", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP82", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP84", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP86", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
+   {"KL_MOMOTMAXNDRSS32", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSS43", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSS54", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSS65", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSS76", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSS87", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP31", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP42", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP51", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP53", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP63", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP64", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP71", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP75", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP82", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP84", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP86", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
    {"KL_PFCGGA_B", "[bar]", 'I', 1, 10, 1, ref_a152, 0, ref_a153},
    {"KL_PFCGGA_C", "[bar]", 'I', 1, 5, 1, ref_a154, 0, ref_a155},
    {"KL_PFCGGA_D", "[bar]", 'I', 1, 5, 1, ref_a154, 0, ref_a155},
@@ -507,10 +528,10 @@ static const CalRef refN57[] = {
 static const CalRef refN63[] = {
    {"KF_FKOLBENPOSKORGA_B", "[-]", 'I', 2, 4, 4, ref_a125, ref_a9, ref_a126},
    {"KF_FKOLBENPOSKOR_B", "[-]", 'I', 2, 4, 4, ref_a125, ref_a9, ref_a126},
-   {"KF_PSFCGMTFUELLOPT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, ref_a128},
-   {"KF_PSFCGMTFUELLRED_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, ref_a128},
-   {"KF_PSFCGMT_B", "[bar]", 'I', 2, 4, 4, ref_a69, ref_a70, ref_a16},
-   {"KF_PSFCGMT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, ref_a128},
+   {"KF_PSFCGMTFUELLOPT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, clA_psfcgmt_z},
+   {"KF_PSFCGMTFUELLRED_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, clA_psfcgmt_z},
+   {"KF_PSFCGMT_B", "[bar]", 'I', 2, 4, 4, ref_a69, ref_a70, clB_tosfhs_z},
+   {"KF_PSFCGMT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, clA_psfcgmt_z},
    {"KF_TOSFGE_B", "[ms]", 'I', 2, 4, 4, ref_a175, ref_a9, ref_a176},
    {"KF_TOSFGE_D", "[ms]", 'I', 2, 4, 4, ref_a131, ref_a9, ref_a177},
    {"KF_TOSFHSFUELLOPT_B", "[ms]", 'I', 2, 4, 4, ref_a21, ref_a9, ref_a133},
@@ -531,23 +552,23 @@ static const CalRef refN63[] = {
    {"KL_HYSB_KPL_B_HYSKOMP", "[Nm]", 'I', 1, 4, 1, ref_a148, 0, ref_a181},
    {"KL_HYSB_KPL_C_HYSKOMP", "[Nm]", 'I', 1, 4, 1, ref_a148, 0, ref_a181},
    {"KL_HYSB_KPL_D_HYSKOMP", "[Nm]", 'I', 1, 4, 1, ref_a148, 0, ref_a181},
-   {"KL_MOMOTMAXNDRSS32", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSS43", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSS54", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSS65", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSS76", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSS87", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP31", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP42", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP51", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP53", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP63", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP64", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP71", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP75", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP82", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP84", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
-   {"KL_MOMOTMAXNDRSSSP86", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, ref_a151},
+   {"KL_MOMOTMAXNDRSS32", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSS43", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSS54", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSS65", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSS76", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSS87", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP31", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP42", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP51", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP53", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP63", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP64", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP71", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP75", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP82", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP84", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
+   {"KL_MOMOTMAXNDRSSSP86", "[Nm]", 'I', 1, 4, 1, ref_a150, 0, up45_tvcgmea_y},
    {"KL_PFCGGA_B", "[bar]", 'I', 1, 10, 1, ref_a152, 0, ref_a153},
    {"KL_PFCGGA_C", "[bar]", 'I', 1, 5, 1, ref_a182, 0, ref_a183},
    {"KL_PFCGGA_D", "[bar]", 'I', 1, 5, 1, ref_a182, 0, ref_a183},
@@ -571,15 +592,15 @@ static const CalRef refN63[] = {
 static const CalRef refN74[] = {
    {"KF_FKOLBENPOSKORGA_B", "[-]", 'I', 2, 4, 4, ref_a184, ref_a185, ref_a186},
    {"KF_FKOLBENPOSKOR_B", "[-]", 'I', 2, 4, 4, ref_a184, ref_a185, ref_a186},
-   {"KF_PSFCGMTFUELLOPT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, ref_a128},
-   {"KF_PSFCGMTFUELLRED_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, ref_a128},
-   {"KF_PSFCGMT_B", "[bar]", 'I', 2, 4, 4, ref_a69, ref_a70, ref_a16},
-   {"KF_PSFCGMT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, ref_a128},
+   {"KF_PSFCGMTFUELLOPT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, clA_psfcgmt_z},
+   {"KF_PSFCGMTFUELLRED_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, clA_psfcgmt_z},
+   {"KF_PSFCGMT_B", "[bar]", 'I', 2, 4, 4, ref_a69, ref_a70, clB_tosfhs_z},
+   {"KF_PSFCGMT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, clA_psfcgmt_z},
    {"KF_TOSFGE_B", "[ms]", 'I', 2, 4, 4, ref_a187, ref_a188, ref_a189},
    {"KF_TOSFGE_D", "[ms]", 'I', 2, 4, 4, ref_a187, ref_a190, ref_a191},
    {"KF_TOSFHSFUELLOPT_B", "[ms]", 'I', 2, 4, 4, ref_a192, ref_a193, ref_a194},
-   {"KF_TOSFHSFUELLOPT_D", "[ms]", 'I', 2, 4, 4, ref_a21, ref_a9, ref_a16},
-   {"KF_TOSFHSSPORT_B", "[ms]", 'I', 2, 4, 4, ref_a21, ref_a9, ref_a16},
+   {"KF_TOSFHSFUELLOPT_D", "[ms]", 'I', 2, 4, 4, ref_a21, ref_a9, clB_tosfhs_z},
+   {"KF_TOSFHSSPORT_B", "[ms]", 'I', 2, 4, 4, ref_a21, ref_a9, clB_tosfhs_z},
    {"KF_TOSFHSSPORT_D", "[ms]", 'I', 2, 4, 4, ref_a195, ref_a196, ref_a197},
    {"KF_TOSFHSSP_B", "[ms]", 'I', 2, 4, 4, ref_a195, ref_a198, ref_a199},
    {"KF_TOSFHSSP_D", "[ms]", 'I', 2, 4, 4, ref_a200, ref_a196, ref_a201},
@@ -635,15 +656,15 @@ static const CalRef refN74[] = {
 static const CalRef refRR4N74[] = {
    {"KF_FKOLBENPOSKORGA_B", "[-]", 'I', 2, 4, 4, ref_a184, ref_a185, ref_a186},
    {"KF_FKOLBENPOSKOR_B", "[-]", 'I', 2, 4, 4, ref_a184, ref_a185, ref_a186},
-   {"KF_PSFCGMTFUELLOPT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, ref_a128},
-   {"KF_PSFCGMTFUELLRED_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, ref_a128},
-   {"KF_PSFCGMT_B", "[bar]", 'I', 2, 4, 4, ref_a69, ref_a70, ref_a16},
-   {"KF_PSFCGMT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, ref_a128},
+   {"KF_PSFCGMTFUELLOPT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, clA_psfcgmt_z},
+   {"KF_PSFCGMTFUELLRED_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, clA_psfcgmt_z},
+   {"KF_PSFCGMT_B", "[bar]", 'I', 2, 4, 4, ref_a69, ref_a70, clB_tosfhs_z},
+   {"KF_PSFCGMT_C", "[bar]", 'I', 2, 8, 4, ref_a6, ref_a127, clA_psfcgmt_z},
    {"KF_TOSFGE_B", "[ms]", 'I', 2, 4, 4, ref_a187, ref_a188, ref_a189},
    {"KF_TOSFGE_D", "[ms]", 'I', 2, 4, 4, ref_a187, ref_a190, ref_a191},
    {"KF_TOSFHSFUELLOPT_B", "[ms]", 'I', 2, 4, 4, ref_a192, ref_a193, ref_a194},
-   {"KF_TOSFHSFUELLOPT_D", "[ms]", 'I', 2, 4, 4, ref_a21, ref_a9, ref_a16},
-   {"KF_TOSFHSSPORT_B", "[ms]", 'I', 2, 4, 4, ref_a21, ref_a9, ref_a16},
+   {"KF_TOSFHSFUELLOPT_D", "[ms]", 'I', 2, 4, 4, ref_a21, ref_a9, clB_tosfhs_z},
+   {"KF_TOSFHSSPORT_B", "[ms]", 'I', 2, 4, 4, ref_a21, ref_a9, clB_tosfhs_z},
    {"KF_TOSFHSSPORT_D", "[ms]", 'I', 2, 4, 4, ref_a195, ref_a196, ref_a197},
    {"KF_TOSFHSSP_B", "[ms]", 'I', 2, 4, 4, ref_a195, ref_a198, ref_a199},
    {"KF_TOSFHSSP_D", "[ms]", 'I', 2, 4, 4, ref_a200, ref_a196, ref_a201},

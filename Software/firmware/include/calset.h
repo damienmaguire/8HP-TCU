@@ -48,7 +48,10 @@
  *    piston / hysteresis reference tables): calSizes, [I], from the
  *    exported values only. Data only: no output uses it yet.
  *  - DriveMode Sport / Track: the OEM Sport set from Q030 (*SPORT*
- *    labels, Normal where none), plus the DriveMode modifiers.
+ *    labels, Normal where none), plus the DriveMode modifiers. The *SP
+ *    labels are NOT used: Ian [I] places them in the second (nested)
+ *    shift instance, so they are not a Sport set.
+ *  - DriveMode Normal on the 330e: the EV set (calUpEv / calDownEv).
  */
 
 enum CalVariant
@@ -91,12 +94,16 @@ enum Ch7Mode
    CH7_OPEN = 3,    // always open (both gearboxes, e.g. an EV with no use for it)
 };
 
-/// DriveMode parameter. Normal = the cal as it is.
+/// DriveMode parameter. Normal = the row's default tables. On the 330e
+/// row that is the EV set (Normal hydraulics with the _EL slip targets
+/// and torque intervention, Damien 13 Dec 2026); NormalOEM gives the
+/// plain OEM Normal tables there. On every other row NormalOEM = Normal.
 enum DriveMode
 {
    DM_NORMAL = 0,
    DM_SPORT = 1,
    DM_TRACK = 2,
+   DM_NORMAL_OEM = 3,
    DM_COUNT
 };
 
@@ -118,8 +125,9 @@ struct VariantCal
    bool linPump;                // has the LIN electric oil pump
    bool posConfirmed;           // POS valve seen in this row's software
    const CalSizeInfo *size;     // per-size data [I]
-   /* Tables per DriveMode, 0 = the Normal ones. Sport and Track use the
-    * OEM Sport set from Q030 (calUpSport etc.). */
+   /* Tables per DriveMode, 0 = the row's up / down / clutch. Sport and
+    * Track use the OEM Sport set from Q030 (calUpSport etc., *SPORT labels
+    * only). The 330e row's Normal entry is the EV set (calUpEv). */
    const UpShiftCal *upMode[DM_COUNT];
    const DownShiftCal *downMode[DM_COUNT];
    const ClutchFillCal *clutchMode[DM_COUNT];

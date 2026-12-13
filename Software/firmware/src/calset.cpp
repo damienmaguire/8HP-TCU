@@ -22,6 +22,9 @@
 
 #define SPORT_SET {0, calUpSport, calUpSport}, {0, calDownSport, calDownSport}, \
                   {0, calClutchSport, calClutchSport}
+// 330e row: the EV set in the Normal slot, then Sport / Track.
+#define EV_SPORT_SET {calUpEv, calUpSport, calUpSport}, {calDownEv, calDownSport, calDownSport}, \
+                     {0, calClutchSport, calClutchSport}
 // Shift / gear-in / line pressure / fill: 330e Q030 [C].
 #define Q030_TABLES calClutch, calUp, calDown, calEngage, calPsys, &calGlobal
 /* F11 v058: line pressure, EDS temperature corrections, gear-in, the
@@ -38,8 +41,10 @@
 
 static const VariantCal variants[CALVAR_COUNT] = {
     // 8HP75 330e Q030: the reference set, K0 reference.
+    // DriveMode Normal = the EV set (Normal hydraulics + _EL slip target
+    // and torque intervention); NormalOEM (slot 3, left 0) = plain Normal.
     {"8HP75_330e", "330e Q030", GBX_8HP75, Q030_TABLES, SOLSET_330E_Q030, true,
-     CH7_K0, ENG_VAR_330E, true, true, &calSizes[CALSIZE_330E_Q030], SPORT_SET},
+     CH7_K0, ENG_VAR_330E, true, true, &calSizes[CALSIZE_330E_Q030], EV_SPORT_SET},
     // 8HP45 F11 v058: own solenoid block; the size data is the v095 F11
     // N47 cal's (same car and gearbox; the v058 port has no [C] size rows).
     {"8HP45_F11", "F11 v058", GBX_8HP45, F11_TABLES, SOLSET_F11_V058, false,
