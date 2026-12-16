@@ -18,7 +18,7 @@ Connector housing, header, plug and pins are the same as ZombieVerter VCU.
 |---|---|---|
 | 8HP45 | BMW F11, N47 engine. No LIN pump; start-stop uses a pressure accumulator. The F11 v058 calibration is the target and has its own shift maps. An older a81 v095 calibration for the same box is data only. | Target, plus one extra calibration. Untried. |
 | 8HP70 | BMW N57 and N63 engines. a81 v095 calibrations. Shift maps stay the 330e ones. | Calibration data only. Untried. |
-| 8HP75 | BMW 330e, GA8P75HZ. Hybrid, with a K0 clutch and an electric LIN oil pump. Calibration Q030. | Target. Bench, 16 Dec 2026: all forward gears (1st through 8th) and reverse; solenoid mapping correct. Speed sensors still to be sorted. Bench testing only, not tried in a car. |
+| 8HP75 | BMW 330e, GA8P75HZ. Hybrid, with a K0 clutch and an electric LIN oil pump. Calibration Q030. | Target. Bench, 16 Dec 2026: all forward gears (1st through 8th) and reverse; solenoid mapping correct. Bench testing only, not tried in a car. |
 | 8HP90 | BMW N74, and the RR4 with the N74. a81 v095 calibrations. Shift maps stay the 330e ones. | Calibration data only. Untried. |
 
 `GearboxType` names, in order: `8HP75_330e`, `8HP45_F11`, `8HP45_F11N47_v095`, `8HP70_N57_v095`, `8HP70_N63_v095`, `8HP90_N74_v095`, `8HP90_RR4N74_v095`. On the data-only rows the size figures are not used by the control yet.
@@ -41,7 +41,7 @@ The 12 V shift-up and shift-down inputs are extra tip buttons. They are not a ge
 
 ## Status
 
-In development. The firmware is in this repository, with host tests. On 16 Dec 2026, on the 330e GA8P75HZ bench, the TCU reached all forward gears (1st through 8th) and reverse, and the solenoid mapping is correct. Speed sensors are still to be sorted. Bench testing only. It has not been tried in a car. Leave it off a car until that has happened.
+In development. The firmware is in this repository, with host tests. On 16 Dec 2026, on the 330e GA8P75HZ bench, the TCU reached all forward gears (1st through 8th) and reverse, and the solenoid mapping is correct. Bench testing only. It has not been tried in a car. Leave it off a car until that has happened.
 
 Written so far, and not all of it tried on the hardware:
 
