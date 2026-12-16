@@ -58,6 +58,7 @@ void TestSas();
 void TestEngage();
 void TestSpeedSens();
 void TestTcu();
+void TestSchedGuard();
 void TestValveOut();
 void TestAnaConv();
 void TestLinPump();

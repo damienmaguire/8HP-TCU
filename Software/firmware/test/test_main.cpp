@@ -35,6 +35,7 @@ int main() {
       {"engage", TestEngage},       {"speedsens", TestSpeedSens},
       {"tcu", TestTcu},             {"valveout", TestValveOut},
       {"anaconv", TestAnaConv},     {"linpump", TestLinPump},
+      {"schedguard", TestSchedGuard},
       {"shifter", TestShifter},     {"canif", TestCanIf},
       {"params", TestParams},       {"lever", TestLever},
       {"features", TestFeatures},

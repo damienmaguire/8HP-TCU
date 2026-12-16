@@ -77,6 +77,7 @@
 #include "drivemode.h"
 #include "eds.h"
 #include "linpump.h"
+#include "schedguard.h"
 #include "tle92466.h"
 #include "shifter.h"
 #include "canlever.h"
@@ -750,11 +751,53 @@ static void LinTick1ms() {
     LinStart(slot); // a slot that falls into a busy frame is skipped
 }
 
+// Number of scheduler tasks added in main() (Ms1Task, Ms10Task, Ms100Task)
+// and their periods in ms, in the order they are added (TIM4 channels 1-3).
+#define SCHED_TASKS 3
+static const uint16_t schedPeriodMs[SCHED_TASKS] = {1, 10, 100};
+
+// Set by main() once all three tasks have been added. Until then the
+// guard below does nothing, so start-up is exactly as in B7.
+static volatile bool schedArmed = false;
+
+// B9: after the scheduler has run, check that no task has been left with a
+// compare value the timer has already passed. That happens when the timer
+// interrupt is served more than one task period late (for the 1 ms task,
+// just over 1 ms). Left alone, that task would not run again until TIM4
+// wraps, 655.36 ms later: no LIN slots and no valve updates for that time
+// (the 665 ms LIN gaps logged on 16 December 2026).
+//
+// The fix moves that task's compare value to "now + one period", so the
+// task simply runs again one period from now. The missed runs are skipped,
+// not made up. Nothing here sets an interrupt flag (B8 did, with the
+// timer's "generate event" bit, so the interrupt could keep firing itself;
+// that build hung the processor on the bench, see schedguard.h), so this
+// cannot make the interrupt fire again by itself. The interrupt only ever
+// comes from a real timer match.
+static void SchedResync() {
+  if (!schedArmed)
+    return; // tasks still being added: leave the timer alone
+  uint16_t cnt = (uint16_t)timer_get_counter(TIM4); // counter first...
+  uint32_t sr = TIM_SR(TIM4);                        // ...then the flags
+  for (int ch = 0; ch < SCHED_TASKS; ch++) {
+    // CCR1..CCR4 are next to each other, 4 bytes apart (as libopeninv uses).
+    volatile uint32_t *ccr = &(&TIM_CCR1(TIM4))[ch];
+    if (SchedMissed(cnt, (uint16_t)*ccr, (sr & (TIM_SR_CC1IF << ch)) != 0)) {
+      // The compare value is behind the counter, so this channel cannot
+      // match again until the wrap: it is safe to move it now.
+      uint16_t now = (uint16_t)timer_get_counter(TIM4);
+      *ccr = SchedResyncValue(now, schedPeriodMs[ch]);
+    }
+  }
+}
+
 // The scheduler object is made after the interrupts are switched on, so
 // ignore a timer interrupt that comes before it exists.
 extern "C" void tim4_isr(void) {
-  if (scheduler)
+  if (scheduler) {
     scheduler->Run();
+    SchedResync();
+  }
 }
 
 // ---------------------------------------------------------------------
@@ -1817,9 +1860,10 @@ extern "C" int main(void) {
   BootStage(BOOT_SCHEDULER);
   Stm32Scheduler s(TIM4);
   scheduler = &s;
-  s.AddTask(Ms1Task, 1);
-  s.AddTask(Ms10Task, 10);
-  s.AddTask(Ms100Task, 100);
+  s.AddTask(Ms1Task, schedPeriodMs[0]);
+  s.AddTask(Ms10Task, schedPeriodMs[1]);
+  s.AddTask(Ms100Task, schedPeriodMs[2]);
+  schedArmed = true; // all tasks added: the scheduler guard may act now
 
   Param::SetInt(Param::version, 4);
 

@@ -13,7 +13,8 @@ CORE      = caltypes.o cal_330e.o cal_f11.o cal_v095.o calset.o canif.o drivemod
 TESTS     = test_main.o test_gears.o test_interlock.o test_lookup.o test_eds.o \
             test_tle92466.o test_parksafe.o test_sas.o test_engage.o test_speedsens.o \
             test_tcu.o test_valveout.o test_anaconv.o test_linpump.o \
-            test_shifter.o test_canif.o test_params.o test_lever.o test_features.o
+            test_shifter.o test_canif.o test_params.o test_lever.o test_features.o \
+            test_schedguard.o
 VPATH     = ../src
 
 all: $(BINARY)

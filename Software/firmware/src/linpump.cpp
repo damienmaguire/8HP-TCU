@@ -90,7 +90,10 @@ LinPump::LinPump()
       oilRaw(0), extraFlags(0), clearPending(false), tDiagBlock(0),
       tNoValid(0), tStartBlank(0), tRun(0), tDeliv(0), tLow(0), ownBits(0),
       badCrc(0), linChkErrors(0), crcErrors(0),
-      aliveErrors(0), txErrors(0) {
+      aliveErrors(0), txErrors(0), phase(LPH_COLD), tPhase(0), tNoFrame(0),
+      newStatus(false) {
+  for (int i = 0; i < 8; i++)
+    rx32[i] = 0;
   cfg.enhanced = true;
   cfg.slotMs = 10;
   cfg.busFaultMs = 1800;
@@ -107,9 +110,18 @@ LinPump::LinPump()
   }
 }
 
-// Ask the pump to clear its error memory with the next command.
-void LinPump::ClearErrors() {
-  clearPending = true;
+// Start-up values of the pump command, copied from the working
+// Universal-Inverter pump controller (bmwoilpump.cpp, commit 9522306).
+// The pump only keeps running if it is first sent "off" for a while.
+static const uint8_t COLD_TEMP_BYTE = 0x0A; // byte 2 during the first 900 ms (-40 degC)
+static const uint8_t READY_TEMP_BYTE = 0x42; // byte 2 from then on, fixed (16 degC), as in the working controller
+static const uint8_t OFF_BYTE6 = 0x73;      // byte 6 on every "off" frame (CRC-8 of 0xAA)
+static const uint8_t RUN_BYTE6 = 0xB7;      // byte 6 on every run frame (CRC-8 of 0x55)
+static const uint32_t COLD_MS = 900;        // "off" with the cold temperature byte
+static const uint32_t READY_MS = 100;       // "off" with temperature byte 0x42
+
+// Forget the TCU-side fault bits (no clear flag goes to the pump).
+void LinPump::ResetFaultBits() {
   ownBits = 0;
   badCrc = 0;
   tNoValid = 0;
@@ -119,16 +131,83 @@ void LinPump::ClearErrors() {
   }
 }
 
+// Ask the pump to clear its error memory with the next command (only on
+// FaultClear now; the start of the bus no longer sends it, see Tick1ms).
+void LinPump::ClearErrors() {
+  clearPending = true;
+  ResetFaultBits();
+}
+
 // Build the 0x30 command frame (run request, speed, temperature).
+// The pump is told to run only once the start-up sequence has got that far;
+// until then it gets "off" (0xAA), however much the TCU wants it to run.
+// Byte 6 is the CRC-8 of byte 0: 0x73 on every "off" frame and 0xB7 on every
+// run frame, starting with the very first run frame. It is never a copy of
+// the pump's own byte 6, and a run frame never carries 0x73 (the pump spins
+// once and then faults if it gets 0x55 with 0x73). Byte 2 is the cold value 0x0A
+// during the first 900 ms and then a fixed 0x42, whatever the real oil
+// temperature is (the working Universal-Inverter controller does the same).
 void LinPump::Command(uint8_t d[8]) const {
-  d[0] = state == LP_RUN ? LINPUMP_OP_RUN : LINPUMP_OP_OFF;
+  bool sendRun = state == LP_RUN && (phase == LPH_STARTING || phase == LPH_ECHO);
+  d[0] = sendRun ? LINPUMP_OP_RUN : LINPUMP_OP_OFF;
   d[1] = (uint8_t)(extraFlags | (clearPending ? LINPUMP_FLAG_CLEAR : 0));
-  d[2] = oilRaw;
+  d[2] = phase == LPH_COLD ? COLD_TEMP_BYTE : READY_TEMP_BYTE;
   d[3] = 0; // after-run time: 0 as in the 330e calibration
   d[4] = 0;
   d[5] = 0;
-  d[6] = Lin::Crc8(d, 1);
+  d[6] = sendRun ? RUN_BYTE6 : OFF_BYTE6;
   d[7] = txAlive & 0x0F;
+}
+
+// Start-up sequence, every 1 ms. Same cold start as the working
+// Universal-Inverter pump controller, but with byte 6 = 0xB7 from the first
+// run frame:
+//  1. COLD: send "off" with the cold temperature byte for 900 ms.
+//  2. READY: still "off", now with temperature byte 0x42, at least 100 ms.
+//  3. STARTING: when the pump should run, send the run byte and wait for a
+//     status frame that reports no error (byte 0 = 0).
+//  4. ECHO: the pump has reported no error. Commands stay as in step 3
+//     (run with byte 6 = 0xB7). When the pump should stop we send "off"
+//     with byte 6 = 0x73.
+//  Byte 6 does not depend on the step: 0xB7 with run, 0x73 with off.
+// If the pump sends nothing usable for busFaultMs we begin again at step 1.
+// Like the working controller, the silence timer is NOT cleared when that
+// happens: it only starts again once a status frame arrives. So a pump that
+// is completely silent is held "off" (the pump answers while it is off, and
+// that is what restarts the sequence).
+// Without the first two steps the pump runs for about a second and stops.
+void LinPump::UpdateStartPhase(bool run) {
+  if (tPhase < 0xFFFFFFu)
+    tPhase++;
+  if (tNoFrame < 0xFFFFFFu)
+    tNoFrame++;
+  if (phase != LPH_COLD && tNoFrame >= cfg.busFaultMs) {
+    phase = LPH_COLD;
+    tPhase = 0;
+  }
+  switch (phase) {
+  case LPH_COLD:
+    if (tPhase >= COLD_MS) {
+      phase = LPH_READY;
+      tPhase = 0;
+    }
+    break;
+  case LPH_READY:
+    if (run && tPhase >= READY_MS) {
+      phase = LPH_STARTING;
+      newStatus = false; // wait for a status frame sent after our run command
+    }
+    break;
+  case LPH_STARTING:
+    if (!run)
+      phase = LPH_READY;
+    else if (newStatus && rx32[0] == 0)
+      phase = LPH_ECHO;
+    break;
+  default: // LPH_ECHO: stay here
+    break;
+  }
+  newStatus = false;
 }
 
 // LIN schedule: which slot is due now, every 1 ms.
@@ -141,26 +220,41 @@ bool LinPump::Tick1ms(bool active, bool run, int32_t oilTempC, LinSlot *slot) {
       st.seen32 = false; // old replies do not count after a restart
     }
     tRun = tDeliv = tLow = 0;
+    phase = LPH_COLD; // a restarted bus begins with the "off" period again
+    tPhase = 0;
     return false;
   }
   if (state == LP_OFF) {
-    // Bus comes up: start the schedule and clear the pump errors once,
-    // as the OEM does at ignition on. The alive counter is not reset: it
-    // starts at 0 after power-on only (Ian, Q11 [C]).
-    ClearErrors();
+    // Bus comes up: start the schedule and forget the old TCU-side fault
+    // bits. No clear-errors flag is sent to the pump: the working
+    // Universal-Inverter controller never sends it, and it was in the very
+    // first command here. The alive counter is not reset: it starts at 0
+    // after power-on only (Ian, Q11 [C]).
+    clearPending = false;
+    ResetFaultBits();
+    // The silence timer starts at its limit, as in the working controller:
+    // the first status frame from the pump clears it. Until one arrives, the
+    // sequence cannot get past the "off" steps.
+    tNoFrame = cfg.busFaultMs;
     tSlot = 0;
     slotIdx = 0;
+    phase = LPH_COLD;
+    tPhase = 0;
+    newStatus = false;
     tStartBlank = cfg.startBlankMs;
   }
-  // AA -> 55 directly, no settle phase (Ian, Q5 [C]).
+  // The pump is first held "off" for about a second (UpdateStartPhase)
+  // before the run command goes out.
   state = run ? LP_RUN : LP_IDLE;
+  UpdateStartPhase(run);
+  bool sendRun = run && (phase == LPH_STARTING || phase == LPH_ECHO);
   if (tStartBlank)
     tStartBlank--;
 
   // "Pump not delivering": the check is armed armMs after the run
   // command; the symptom is set when the pump has then reported less than
   // delivRpm for (symMaxMs - armMs) without a break.
-  if (run) {
+  if (sendRun) { // counted from the run command, not from the "off" period
     if (tRun < 0xFFFFFFu)
       tRun++;
     bool turning = st.seen32 && st.rpm >= cfg.delivRpm && tNoValid < cfg.busFaultMs;
@@ -243,13 +337,26 @@ bool LinPump::OnResponse(uint8_t id, const uint8_t *b, int n) {
     return false;
   }
   int idx = id - LINPUMP_ID_STATUS;
+  uint8_t swapped[9];
   if (id == LINPUMP_ID_STATUS) {
-    if (Lin::Crc8(&b[2], 1) != b[6]) {
-      crcErrors++;
-      if (++badCrc >= 2)
-        ownBits |= LINPUMP_ST_CRC8;
-      return false;
-    }
+    // Keep every status frame with a good LIN checksum as received, for the
+    // start-up sequence (error byte 0, pump still answering),
+    // even if the stricter CRC or alive checks below throw it away.
+    for (int i = 0; i < 8; i++)
+      rx32[i] = b[i];
+    tNoFrame = 0;
+    newStatus = true;
+    // The working Universal-Inverter controller then swaps byte 6 for the
+    // value this decoder expects (a CRC-8 of byte 2) and fixes the LIN
+    // checksum, so the frame is never dropped for its byte 6: on this pump
+    // byte 6 is an echo byte, not always that CRC. Same here. The raw byte 6
+    // stays in rx32 (it is no longer sent back). Alive counters are still checked.
+    swapped[8] = 0;
+    for (int i = 0; i < 8; i++)
+      swapped[i] = b[i];
+    swapped[6] = Lin::Crc8(&swapped[2], 1);
+    swapped[8] = Lin::Checksum(cfg.enhanced, Lin::Pid(id), swapped, 8);
+    b = swapped;
     badCrc = 0;
   }
   if (!CheckAlive(idx, b[7]))

@@ -129,6 +129,17 @@ enum LinPumpClass
    LPC_DELIVERY = 16, // "pump not delivering" symptom (KL_TVERZSYMIEP)
 };
 
+/// Start-up steps of the pump command (see LinPump::UpdateStartPhase).
+/// The pump is only asked to run after a short "off" period, the way the
+/// working Universal-Inverter pump controller does it.
+enum LinStartPhase
+{
+   LPH_COLD = 0,     // "off", cold temperature byte, for 900 ms
+   LPH_READY = 1,    // "off", normal temperature byte, at least 100 ms
+   LPH_STARTING = 2, // run asked for, waiting for the pump to report all well
+   LPH_ECHO = 3,     // pump has accepted run (byte 6 stays 0xB7 on run frames)
+};
+
 struct LinPumpConfig
 {
    bool enhanced;        // LIN checksum type
@@ -205,9 +216,13 @@ public:
 
    /// The 0x30 data bytes for the present state (tests and logging).
    void Command(uint8_t data[8]) const;
+   /// Where the start-up sequence is (LinStartPhase), for tests and logging.
+   LinStartPhase StartPhase() const { return phase; }
 
 private:
    bool CheckAlive(int idx, uint8_t alive);
+   void ResetFaultBits();
+   void UpdateStartPhase(bool run);
 
    LinPumpConfig cfg;
    LinPumpState state;
@@ -229,6 +244,12 @@ private:
    int8_t lastAlive[3];  // per response frame, -1 = none yet
    uint8_t stuck[3];
    uint16_t linChkErrors, crcErrors, aliveErrors, txErrors;
+   // Start-up sequence (see UpdateStartPhase)
+   LinStartPhase phase;
+   uint32_t tPhase;      // ms in the present phase
+   uint32_t tNoFrame;    // ms since the last 0x32 with a good LIN checksum
+   bool newStatus;       // a 0x32 arrived since the last tick
+   uint8_t rx32[8];      // last 0x32 with a good LIN checksum, as received
 };
 
 /* When to run the pump (330e strategy, Ian section 11 Q9b [C values, I

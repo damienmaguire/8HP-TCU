@@ -1219,6 +1219,46 @@ What is implemented:
   counter low nibble only, starts at 0 at power-on, not reset when the
   bus restarts [C/I]; the 0x30 never depends on the replies (the replies
   are always checked for faults).
+* Pump start-up (bench, 15 Dec 2026): the bench pump ran for about 1 s and
+  stopped when it was asked to run in the very first command (the
+  "no settle" rule above), and later gave one short pulse only. The
+  command now starts like the working Universal-Inverter pump controller
+  (`bmwoilpump.cpp`): "off" (0xAA, temperature byte 0x0A, byte 6 0x73)
+  for 900 ms, then "off" with temperature byte 0x42 (fixed, not the live
+  oil temperature) for at least 100 ms, then run. Run frames are
+  `55 00 42 00 00 00 B7` from the very first one: byte 6 is the CRC-8 of
+  byte 0 (0xB7 for 0x55, 0x73 for 0xAA) and is never copied from the
+  pump. A run frame never carries 0x73: the pump spins once and then
+  faults if it gets 0x55 with 0x73. Byte 1 is 0 (no clear-errors flag when
+  the bus starts; `ClearErrors` on FaultClear still sends it). Status
+  frames (0x32) are handled as in the working code: byte 6 is swapped for
+  the CRC the decoder expects before the frame is checked, so a pump
+  byte 6 that is not that CRC never drops the frame. If no status frame
+  arrives for 1.8 s the sequence starts again with the "off" period. The
+  silence timer is not cleared by that restart and starts at its limit
+  when the bus starts, so a pump that never answers is held "off" until its
+  first status frame. A fault latched by the pump is not cleared by the
+  TCU (the pump needs its power cycled or LIN stopped for about 5 s).
+  The "not delivering" timers count from the run command, not from the
+  "off" period.
+* LIN slot gaps (bench, 16 Dec 2026): a LIN log showed slots 10 ms apart
+  in bursts of 4 to 5, then about 665 ms of silence, over and over, with
+  the pump off and on. The frame alive counters had no holes, so the TCU
+  itself had stopped sending. 665 ms is one 10 ms slot plus 655.36 ms,
+  the time the scheduler timer (TIM4, 100 kHz, 16 bit) takes to go all
+  the way round. When the timer interrupt is served more than about 1 ms
+  late, libopeninv's scheduler sets the 1 ms task's next compare value
+  behind the counter, so that task (LIN slots and valve updates) does not
+  run again until the timer wraps. B8 tried to fix this by setting the
+  task's interrupt flag by hand (TIM_EGR); on the bench that build hung
+  the processor (16 Dec 2026). B9 instead, after every scheduler run,
+  moves a missed task's compare value to "now + one period"
+  ("SchedResync" in stm32_tcu.cpp, "schedguard.h"), only once all tasks
+  are added. It never sets an interrupt flag, so the timer interrupt only
+  comes from real timer matches. Missed 1 ms runs are skipped, not made up.
+  What holds the interrupt off for those ~2 ms is not yet known. B9 was
+  run on the bench on 16 Dec 2026: the processor started normally and the
+  pump ran.
 * The document itself is not copied into the repository.
 
 Answered by Ian (closed), section 11: start-up (no settle), pump fault
