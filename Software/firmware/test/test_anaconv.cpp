@@ -23,10 +23,13 @@
 
 /// Counts an ideal ADC would read for sensor resistance rs on a
 /// temperature input (pull-up rpu to 5 V, 10k/10k divider).
+// ADC counts for sensor rs on a temperature input with pull-up rpu to
+// 5 V (plain divider; the ADC sees the connector voltage). Clipped at
+// full scale like the real ADC.
 static int32_t TempCounts(int64_t rs, int64_t rpu) {
-  int64_t rp = rs * 20000 / (rs + 20000);
-  int64_t vin = 5000 * rp / (rpu + rp);
-  return (int32_t)((vin / 2) * 4095 / 3300);
+  int64_t v = 5000 * rs / (rpu + rs);
+  int64_t c = (v * 4095 + 1650) / 3300;
+  return (int32_t)(c > 4095 ? 4095 : c);
 }
 
 static bool Near(int32_t a, int32_t b, int32_t pct) {
@@ -78,20 +81,27 @@ void TestAnaConv() {
   CHECK_EQ(VbatMv(4095, 18330), 18330);
   CHECK(Near(VbatMv(ToCounts(12000 * 18 / 100), 18330), 12000, 1));
 
-  // Temperature inputs: TempIn1 2.6k pull-up, TempIn2 470R pull-up.
-  const int32_t rs[] = {100, 470, 1180, 2500, 10000};
-  for (int32_t r : rs) {
-    CHECK(Near(TempInputOhms(TempCounts(r, 2600), 2600), r, 3));
-    CHECK(Near(TempInputOhms(TempCounts(r, 470), 470), r, 6));
-  }
-  // Open sensor: only the 20k divider is left -> -1 or far above any
-  // sensor value (AtfRMax catches it)
-  {
-    int32_t open = TempInputOhms(TempCounts(100000000, 2600), 2600);
-    CHECK(open == -1 || open > 1000000);
-  }
-  CHECK_EQ(TempInputOhms(4095, 2600), -1);
-  CHECK_EQ(TempInputOhms(0, 2600), 0); // short
+  // Temperature inputs: 2.7k pull-up to 5 V, ADC sees the connector
+  // voltage directly (no divider). Sensor values from hot oil to about
+  // 6 C come back within 1 %.
+  const int32_t rs[] = {100, 470, 1180, 2200, 2500, 4000, 5000};
+  for (int32_t r : rs)
+    CHECK(Near(TempInputOhms(TempCounts(r, 2700), 2700), r, 1));
+  // Damien's measurement: 2.25 V at PC1 is about 2209 ohm, 25 C oil
+  // on the table (24 C on the Beta fit).
+  CHECK(Near(TempInputOhms(ToCounts(2250), 2700), 2209, 1));
+  CHECK_EQ(AtfTempC(TempInputOhms(ToCounts(2250), 2700)), 25);
+  // Live TCU reading 17 Dec 2026: 2672 counts = 2153 mV, 2041 ohm, 27 C.
+  CHECK_EQ(TempInputOhms(2672, 2700), 2041);
+  CHECK_EQ(AtfTempC(TempInputOhms(2672, 2700)), 27);
+  // Near the 3.3 V top of the ADC a cold sensor and an open wire look the
+  // same: open (-1), which AtfRMin flags.
+  CHECK_EQ(TempInputOhms(TEMPIN_CLIP_COUNTS, 2700), -1);
+  CHECK(TempInputOhms(TEMPIN_CLIP_COUNTS - 1, 2700) > 5000);
+  CHECK_EQ(TempInputOhms(TempCounts(100000000, 2700), 2700), -1); // open
+  CHECK_EQ(TempInputOhms(TempCounts(6000, 2700), 2700), -1); // clipped
+  CHECK_EQ(TempInputOhms(4095, 2700), -1);
+  CHECK_EQ(TempInputOhms(0, 2700), 0); // short
 
   // Interpolation works on a falling-resistance (NTC) table, and on an
   // ascending (PTC-style) table.

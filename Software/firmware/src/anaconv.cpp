@@ -73,20 +73,24 @@ int32_t VbatMv(int32_t c, int32_t fsMv) {
   return (int32_t)(((int64_t)c * fsMv) / ADC_FS);
 }
 
-// Sensor resistance on a temperature input from the pull-up divider, ohm.
+// Sensor resistance on a temperature input, ohm (see anaconv.h).
+// The sensor and the 2.7k pull-up form a simple potential divider from
+// 5 V, and the ADC pin sees the connector voltage directly (the 10k in
+// the line only feeds the filter capacitor, there is no resistor to
+// ground after it).
 int32_t TempInputOhms(int32_t counts, int32_t rPullUp) {
-  // Voltage at the connector, before the /2 divider, in mV.
-  int32_t vin = 2 * ToMv(counts);
-  if (vin >= 5000)
-    return -1; // at or above the pull-up supply: open
-  if (vin <= 0)
-    return 0;
-  // Rp = Rs || 20k = vin x Rpu / (5 V - vin)
-  int64_t rp = ((int64_t)vin * rPullUp) / (5000 - vin);
-  if (rp >= 20000)
-    return -1; // the divider alone: sensor open
-  // Rs = Rp x 20k / (20k - Rp)
-  return (int32_t)((rp * 20000) / (20000 - rp));
+  // The ADC tops out at 3.3 V. A reading at or near the top could be a
+  // cold sensor or a broken wire, and we can't tell which, so call it
+  // open (-1) and let the AtfRMin / AtfRMax check flag it.
+  if (counts >= TEMPIN_CLIP_COUNTS)
+    return -1;
+  // Voltage at the connector, mV (the same as at the ADC pin).
+  int32_t v = ToMv(counts);
+  if (v <= 0)
+    return 0; // shorted to ground
+  // Pull-up divider: v = 5 V x Rs / (Rpu + Rs), so
+  // Rs = v x Rpu / (5 V - v).
+  return (int32_t)(((int64_t)v * rPullUp) / (5000 - v));
 }
 
 // Resistance to degC through the user's R / T table (interpolated).

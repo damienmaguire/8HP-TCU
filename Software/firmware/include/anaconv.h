@@ -66,8 +66,8 @@ namespace AnaConv
 {
 const int32_t ADC_FS = 4095;
 const int32_t VREF_MV = 3300;
-/// Pull-ups to 5 V on the temperature inputs (R22, R23), ohm: 2.7k on
-/// both (Bob's BOM).
+/// Pull-ups to 5 V on the temperature inputs, ohm: 2.7k on both (Bob's
+/// BOM; R21 on TempIn1 in Damien's schematic).
 const int32_t TEMPIN1_PULLUP = 2700;
 const int32_t TEMPIN2_PULLUP = 2700;
 
@@ -79,12 +79,33 @@ int32_t ToCounts(int32_t mv);
 /// 3.3 V at the pin = 18.33 V. fsMv is the VbatScale parameter.
 int32_t VbatMv(int32_t counts, int32_t fsMv);
 
-/** Sensor resistance on a temperature input, ohm. The input has a pull-up
- * rPullUp to 5 V at the connector (2.7k on both inputs), then
- * a 10k/10k divider to the ADC, so the sensor sees Rs || 20k and
- *   Vadc = 1/2 x 5 V x (Rs || 20k) / (rPullUp + Rs || 20k).
- * Returns -1 if the reading means open circuit (Rs not finite).
+/** Sensor resistance on a temperature input, ohm.
+ *
+ * How the input is wired (Damien's schematic, TempIn1 to PC1; TempIn2 is
+ * built the same way): the connector pin has a 2.7k pull-up (R21) to
+ * +5 V and a TVS diode to ground. From there a 10k resistor (R23) runs
+ * to the ADC pin, which has a 1 uF capacitor to ground. The 10k and the
+ * 1 uF are only a noise filter: nothing pulls the ADC pin down, and the
+ * ADC input draws almost no current, so the ADC sees the same voltage
+ * as the connector pin.
+ *
+ * So the sensor (Rs) and the pull-up make a plain divider from 5 V:
+ *   V  = 5 V x Rs / (rPullUp + Rs)
+ *   Rs = V x rPullUp / (5 V - V)
+ * Example: 2.25 V with the 2.7k pull-up gives 2209 ohm (about 25 C oil).
+ *
+ * Limit: the ADC can only measure up to 3.3 V, which is about 5.2k with
+ * the 2.7k pull-up (about 5 C on the oil curve, 7-8 C on the motor
+ * curve). Readings at or above TEMPIN_CLIP_COUNTS (about 3.26 V, 5.1k)
+ * can't be told apart from a broken wire, so they return -1 (open) and
+ * the AtfRMin / AtfRMax check flags a sensor fault. A shorted input
+ * returns 0.
+ *
+ * (Before 17 Dec 2026 this function wrongly assumed a 10k/10k divider
+ * in front of the ADC, so it doubled the voltage and read a healthy
+ * sensor at room temperature as about 100k, i.e. open.)
  */
+const int32_t TEMPIN_CLIP_COUNTS = 4050;
 int32_t TempInputOhms(int32_t counts, int32_t rPullUp);
 
 /** Temperature from a resistance table (any monotonic order, n points).
