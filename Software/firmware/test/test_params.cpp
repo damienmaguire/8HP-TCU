@@ -61,7 +61,7 @@ static double DefaultOf(const char *name) {
   return -1;
 }
 
-static const int kNextParamId = 278; // keep equal to param_prj.h
+static const int kNextParamId = 279; // keep equal to param_prj.h
 static const int kNextValueId = 2201;
 
 static const int retired[] = {PARAM_RETIRED_IDS};
@@ -111,7 +111,7 @@ static const Frozen frozen[] = {
     {"PumpFaultAct", 194}, {"SelectorSet", 120},
     {"GearSet", 121}, {"TorqueSet", 122}, {"MotorRpmSet", 123},
     {"ValveTest", 124}, {"ValveTestSel", 125}, {"ValveTestmA", 126},
-    {"ParkHoldTest", 149}, {"version", 2000}, {"opmode", 2001},
+    {"ParkHoldTest", 149}, {"SpdFilt", 278}, {"version", 2000}, {"opmode", 2001},
     {"lasterr", 2002}, {"gear", 2003}, {"target", 2004},
     {"selector", 2005}, {"tcufault", 2006}, {"interlock", 2007},
     {"applied", 2008}, {"zkzu", 2009}, {"zkab", 2010},

@@ -27,7 +27,7 @@
    2. Temporary parameters (id = 0)
    3. Display values
  */
-// Next param id (increase when adding a new parameter!): 278
+// Next param id (increase when adding a new parameter!): 279
 // Next value id: 2201. Retired ids are never reused (test_params.cpp).
 // Retired parameter ids: once used by this firmware, now removed. A saved
 // parameter page may still hold them, so the start-up flash check
@@ -228,6 +228,11 @@
   PARAM_ENTRY(CAT_TEST, ValveTestSel, VALVES, 0, 8, 0, 125)                    \
   PARAM_ENTRY(CAT_TEST, ValveTestmA, "mA", 0, 1000, 0, 126)                    \
   PARAM_ENTRY(CAT_TEST, ParkHoldTest, ONOFF, 0, 1, 0, 149)                     \
+  /* Speed sensor filter depth in 10 ms windows (17 Dec 2026): spike     */  \
+  /* rejection plus an average over the last SpdFilt windows. 1 = the    */  \
+  /* old unfiltered reading. Added after the last parameter so no other */  \
+  /* parameter moves (saved values are found by ID).                    */  \
+  PARAM_ENTRY(CAT_SPEED, SpdFilt, "", 1, 8, 3, 278)                            \
   VALUE_ENTRY(version, VERSTR, 2000)                                           \
   VALUE_ENTRY(opmode, OPMODES, 2001)                                           \
   VALUE_ENTRY(lasterr, errorListString, 2002)                                  \

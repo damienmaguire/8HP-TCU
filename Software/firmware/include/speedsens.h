@@ -33,8 +33,25 @@
  * The sensor pins are scanned by ADC1 at SPEED_TIMER_HZ (hwdefs.h) and
  * ScanEdges below finds the edges; it calls Edge() with the number of
  * scans since the previous edge (32 bit, no wrap in practice).
- * Tick10ms() turns the edges seen in the last 10 ms into an average
- * speed. No edge for timeoutMs means 0 rpm.
+ * Tick10ms() turns the edges into an average speed. No edge for
+ * timeoutMs means 0 rpm.
+ *
+ * Filter (SetFilter, parameter SpdFilt, 17 Dec 2026). At low speed there
+ * are only one or two edges per 10 ms, so one extra edge (noise) or one
+ * missed edge made a single reading jump to about 2x or 0.5x. With a
+ * depth of 2 or more:
+ *  - Spike rejection, per edge. Each period is compared with the usual
+ *    period (a slow average of the recent good ones). A period under 0.6x
+ *    the usual one is held back and added to the next one: if the two
+ *    together look like one normal period, it was an extra edge and they
+ *    count as one period. A period over 1.6x the usual one (a missed
+ *    edge) is dropped once; if the next one is long too, the speed really
+ *    fell and it is used. A real sudden change gets through after one or
+ *    two edges.
+ *  - Smoothing: the speed is worked out from all the good edges and
+ *    their total time over the last "depth" 10 ms windows (a time-weighted
+ *    average period), so it stays right at low and high speed.
+ * Depth 1 is exactly the old behaviour (this window only, no rejection).
  */
 class SpeedSensor
 {
@@ -44,6 +61,10 @@ public:
                   uint16_t minRpm);
    /// From the capture ISR: timer ticks between this edge and the last.
    void Edge(uint32_t periodTicks);
+   /// Filter depth in 10 ms windows, 1..SPD_FILT_MAX (1 = no filter).
+   /// Safe to call any time: the history is cleared on the next Tick10ms
+   /// if the depth changed.
+   void SetFilter(uint8_t windows);
    /// Every 10 ms: update the speed.
    void Tick10ms();
    int32_t Rpm() const { return rpm; }
@@ -54,7 +75,11 @@ public:
    static int32_t PeriodToRpm(uint32_t timerHz, uint32_t periodTicks,
                               uint16_t teeth);
 
+   static const uint8_t SPD_FILT_MAX = 8;
+
 private:
+   void Accept(uint32_t periodTicks, bool trust);
+
    uint32_t timerHz;
    uint16_t teeth;
    uint16_t timeoutMs;
@@ -65,6 +90,17 @@ private:
    uint32_t msSinceEdge;
    int32_t rpm;
    bool valid;
+   // Filter. Spike rejection state (edge interrupt only):
+   uint32_t refTicks;   // usual period (slow average), 0 = none yet
+   uint32_t heldTicks;  // a short period held back, 0 = none
+   bool lastLong;       // the last period was dropped as too long
+   bool lastMerged;     // the last good period was two merged ones
+   // Smoothing (Tick10ms only): good edges and ticks per 10 ms window.
+   volatile uint8_t depthReq; // asked for by SetFilter
+   uint8_t depth;             // in use
+   uint8_t winPos;
+   uint32_t winTicks[SPD_FILT_MAX];
+   uint32_t winCount[SPD_FILT_MAX];
 };
 
 /// OEM substitute temperature when the ATF sensor is faulty [C].

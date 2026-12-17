@@ -419,6 +419,13 @@ static void ConfigureSpeed() {
   spdIn.Configure(SPEED_TIMER_HZ, Param::GetInt(Param::TeethIn), to, mn);
   spdOut.Configure(SPEED_TIMER_HZ, Param::GetInt(Param::TeethOut), to, mn);
   spdAux.Configure(SPEED_TIMER_HZ, Param::GetInt(Param::TeethAux), to, mn);
+  // Speed filter depth (SpdFilt, 1 = off). Called on every parameter
+  // change, so SetFilter only notes the value; the sensors pick it up on
+  // their next 10 ms tick.
+  uint8_t filt = Param::GetInt(Param::SpdFilt);
+  spdIn.SetFilter(filt);
+  spdOut.SetFilter(filt);
+  spdAux.SetFilter(filt);
   uint16_t lo = AnaConv::ToCounts(Param::GetInt(Param::SpdAdcLo));
   uint16_t hi = AnaConv::ToCounts(Param::GetInt(Param::SpdAdcHi));
   for (int i = 0; i < SPEED_NUM; i++)

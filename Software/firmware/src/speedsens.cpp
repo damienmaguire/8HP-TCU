@@ -25,7 +25,21 @@
 // No edges yet: speed 0, not valid.
 SpeedSensor::SpeedSensor()
     : timerHz(1000000), teeth(60), timeoutMs(100), minRpm(30), sumTicks(0),
-      count(0), edgeSeen(false), msSinceEdge(0xFFFF), rpm(0), valid(false) {}
+      count(0), edgeSeen(false), msSinceEdge(0xFFFF), rpm(0), valid(false),
+      refTicks(0), heldTicks(0), lastLong(false), lastMerged(false),
+      depthReq(1), depth(1), winPos(0) {
+  for (int i = 0; i < SPD_FILT_MAX; i++)
+    winTicks[i] = winCount[i] = 0;
+}
+
+// Filter depth in 10 ms windows (1 = old behaviour). Taken on the next tick.
+void SpeedSensor::SetFilter(uint8_t windows) {
+  if (windows < 1)
+    windows = 1;
+  if (windows > SPD_FILT_MAX)
+    windows = SPD_FILT_MAX;
+  depthReq = windows;
+}
 
 // Timer rate, teeth per turn, timeout and minimum speed.
 void SpeedSensor::Configure(uint32_t hz, uint16_t t, uint16_t timeout,
@@ -40,11 +54,62 @@ void SpeedSensor::Configure(uint32_t hz, uint16_t t, uint16_t timeout,
 void SpeedSensor::Edge(uint32_t periodTicks) {
   edgeSeen = true;
   // After a timeout the period may span a timer wrap: drop it. The next
-  // edge starts counting again.
-  if (periodTicks == 0 || msSinceEdge >= timeoutMs)
+  // edge starts counting again, with no reference period yet.
+  if (periodTicks == 0 || msSinceEdge >= timeoutMs) {
+    refTicks = heldTicks = 0;
+    lastLong = lastMerged = false;
     return;
+  }
+  // No filter, or nothing to compare with yet (first period after a stop):
+  // use it as it is.
+  if (depth <= 1 || refTicks == 0) {
+    Accept(periodTicks, true);
+    return;
+  }
+  uint32_t ref = refTicks;
+  if (heldTicks != 0) {
+    // The last period was short. If it and this one add up to about one
+    // normal period, the edge between them was noise: count them as one.
+    uint32_t both = heldTicks + periodTicks, held = heldTicks;
+    heldTicks = 0;
+    if (both * 10 >= ref * 6 && both * 10 <= ref * 16) {
+      Accept(both, false);
+      lastMerged = true;
+      return;
+    }
+    // Not one period: the speed really went up. Use both.
+    Accept(held, true);
+    Accept(periodTicks, true);
+    return;
+  }
+  if (periodTicks * 10 < ref * 6) {
+    if (!lastMerged) {
+      heldTicks = periodTicks; // much shorter than usual: wait for the next
+      return;
+    }
+    Accept(periodTicks, true); // short again right after a merge: real
+    return;
+  }
+  if (periodTicks * 10 > ref * 16) {
+    if (!lastLong) {
+      lastLong = true; // much longer than usual (missed edge?): drop once
+      return;
+    }
+    Accept(periodTicks, true); // long again: the speed really fell
+    return;
+  }
+  Accept(periodTicks, false);
+}
+
+// A good period: count it and update the reference. The reference is a
+// slow average of the normal periods (one quarter of each new one), so a
+// single odd period does not move it much; a confirmed real change
+// (trust) replaces it at once.
+void SpeedSensor::Accept(uint32_t periodTicks, bool trust) {
   sumTicks += periodTicks;
   count++;
+  refTicks = trust ? periodTicks : (3 * refTicks + periodTicks) / 4;
+  lastLong = lastMerged = false;
 }
 
 // Edge period to rpm for a tooth count.
@@ -54,29 +119,49 @@ int32_t SpeedSensor::PeriodToRpm(uint32_t hz, uint32_t period, uint16_t t) {
   return (int32_t)(((uint64_t)hz * 60u) / ((uint64_t)period * t));
 }
 
-// Speed 0 and not valid once edges stop for the timeout.
+// Speed from the good edges of the last "depth" 10 ms windows; speed 0
+// and not valid once edges stop for the timeout.
 void SpeedSensor::Tick10ms() {
   uint32_t s = sumTicks, n = count;
   bool seen = edgeSeen;
   sumTicks = 0;
   count = 0;
   edgeSeen = false;
-  if (n == 0 && seen) {
-    msSinceEdge = 0; // first edge after a timeout: speed follows next window
-  } else if (n > 0) {
-    msSinceEdge = 0;
-    // Average period over the window: sum / n.
-    rpm = (int32_t)(((uint64_t)timerHz * 60u * n) / ((uint64_t)s * teeth));
-    valid = true;
-  } else {
-    if (msSinceEdge < 0xFFFF)
-      msSinceEdge += 10;
-    // No edge in this window: keep the last speed until the timeout.
-    if (msSinceEdge >= timeoutMs) {
-      rpm = 0;
-      valid = false;
-    }
+  if (depthReq != depth) {
+    // New filter depth: start the history again.
+    depth = depthReq;
+    for (int i = 0; i < SPD_FILT_MAX; i++)
+      winTicks[i] = winCount[i] = 0;
+    winPos = 0;
   }
+  // Keep this window in place of the oldest, then add up the last "depth".
+  winTicks[winPos] = s;
+  winCount[winPos] = n;
+  winPos = winPos + 1 >= depth ? 0 : winPos + 1;
+  uint64_t sAll = 0;
+  uint32_t nAll = 0;
+  for (int i = 0; i < depth; i++) {
+    sAll += winTicks[i];
+    nAll += winCount[i];
+  }
+  if (seen)
+    msSinceEdge = 0; // also the first edge after a timeout: speed follows
+  else if (msSinceEdge < 0xFFFF)
+    msSinceEdge += 10;
+  if (msSinceEdge >= timeoutMs) {
+    // No edge for the timeout: speed 0, and forget the old edges so
+    // nothing stale comes back after a stop.
+    rpm = 0;
+    valid = false;
+    for (int i = 0; i < SPD_FILT_MAX; i++)
+      winTicks[i] = winCount[i] = 0;
+  } else if (nAll > 0) {
+    // Average period over the good edges: total ticks / number of edges.
+    rpm = (int32_t)(((uint64_t)timerHz * 60u * nAll) / (sAll * teeth));
+    valid = true;
+  }
+  // Otherwise no good edge in the last windows: keep the last speed until
+  // the timeout.
   if (rpm < minRpm)
     rpm = 0;
 }
