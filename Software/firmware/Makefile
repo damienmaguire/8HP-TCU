@@ -40,6 +40,14 @@ CPPFLAGS  = -Os -Wall -Wextra -Ilibopeninv/include -Iinclude/ -Ilibopencm3/inclu
             -fno-common -std=c++17 -pedantic $(ARCHDEF) -DMAX_USER_MESSAGES=10 \
             -ffunction-sections -fdata-sections -fno-builtin -fno-rtti -fno-exceptions \
             -fno-unwind-tables $(CPUFLAGS) -ggdb3
+# Signed CAN receive (libopeninv canmap.cpp): a received field whose top
+# bit is set is read as a negative number (two's complement, based on the
+# field's own length, so a 16-bit field with bit 15 set goes negative).
+# Needed for TorqueSet from the inverter (tqest is negative on coast or
+# regen). It only changes how received CAN map fields are decoded: sending,
+# SDO / parameter handling and the saved CAN map in flash are unaffected.
+CFLAGS   += -DCAN_SIGNED=1
+CPPFLAGS += -DCAN_SIGNED=1
 LDFLAGS   = -Llibopencm3/lib -T$(LDSCRIPT) -march=armv7 -nostartfiles \
             -Wl,--gc-sections,-Map,$(MAPFILE)
 

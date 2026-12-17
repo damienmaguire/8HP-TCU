@@ -454,6 +454,41 @@ static void TestCoastShift() {
   CHECK_EQ(t.Out().fault, TF_NONE);
 }
 
+/* Negative input torque from the inverter (signed CAN receive, 17 Dec
+ * 2026: TorqueSet can now be -500..0 Nm). For torques right down to the
+ * parameter minimum, gear-in, an upshift and a downshift all finish with
+ * no fault, every clutch and the line pressure stay between 0 and their
+ * limits, and coast shifts never ask the motor for more torque. */
+static void TestNegativeTorqueSweep() {
+  static const int32_t tqs[] = {-500, -300, -150, -40, -1};
+  for (int32_t tq : tqs) {
+    Tcu t;
+    TcuConfig c = Cfg();
+    t.Configure(c);
+    TcuInputs in = In();
+    in.m_t = tq;
+    t.Ready();
+    CHECK(EngageTo(t, in, SEL_D));
+    in.n_ab = 1000;
+    in.n_t = Gears::SyncSpeed(1, 1000);
+    in.gearReq = 2;
+    for (int i = 0; i < 1200; i++) {
+      if (i == 600)
+        in.gearReq = 1; // and back down
+      CHECK(RunTicks(t, in, 1));
+      const TcuOutputs &o = t.Out();
+      for (int k = 0; k < CL_COUNT; k++)
+        CHECK(o.p[k] >= 0 && o.p[k] <= c.lineMax);
+      CHECK(o.pSys >= 0 && o.pSys <= c.lineMax);
+      CHECK(o.tqDelta <= 0); // coast: never adds torque
+      if (i == 599)
+        CHECK_EQ(o.gear, 2);
+    }
+    CHECK_EQ(t.Out().gear, 1);
+    CHECK_EQ(t.Out().fault, TF_NONE);
+  }
+}
+
 /// Output speed that puts the input at rpm in gear g.
 static int32_t NabFor(int g, int32_t rpm) {
   return (int32_t)(((int64_t)rpm * 1000) / Gears::RatioX1000(g));
@@ -2120,4 +2155,5 @@ void TestTcu() {
   TestEngageF11();
   TestCanLoss();
   TestCoastShift();
+  TestNegativeTorqueSweep();
 }
