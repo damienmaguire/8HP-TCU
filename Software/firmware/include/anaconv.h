@@ -27,11 +27,12 @@
  */
 
 /* Speed sensors on PA0 (ISS), PA1 (OSS) and PA2 (n6): two-wire current
- * sensors into 100 ohm, 7 mA / 14 mA = about 0.7 V / 1.4 V. That is below
- * the digital VIH, so the pins are sampled by ADC1 + DMA (Damien's choice)
- * and an edge is a crossing of the high threshold after the signal has
- * been below the low one (hysteresis). Thresholds are parameters until
- * the 10k / 1 nF RC filter is measured on the board (Bob: about 1.05 V).
+ * sensors into a 220 ohm shunt, 7 mA / 14 mA = about 1.5 V / 3.1 V (bench
+ * 17 Dec 2026: 1.54 V / 2.83 V at the pin after the RC filter). Both
+ * levels sit inside the digital input's undefined band, so the pins are
+ * sampled by ADC1 + DMA (Damien's choice) and an edge is a crossing of the
+ * high threshold after the signal has been below the low one (hysteresis).
+ * The thresholds are parameters (SpdAdcLo / SpdAdcHi, default 1750 / 2300).
  */
 class AdcEdge
 {

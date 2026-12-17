@@ -402,7 +402,7 @@ static void TestSpeedFilter() {
 
 /* ---- Direction from the pulse width (17 Dec 2026) -----------------------
  * A model of one speed input as the ADC sees it: the sensor's current
- * through the 100 ohm shunt gives a low level (1540 mV) with one high
+ * through the 220 ohm shunt gives a low level (1540 mV) with one high
  * pulse per tooth (60 us forward, 120 us reverse), smoothed by the board
  * RC (time constant tau), plus the noise seen on Damien's scope: small
  * spikes of about 0.3 V every 25 us on the pin, and a little random noise.
