@@ -19,6 +19,7 @@
 #include "speedsens.h"
 #include "anaconv.h"
 #include "test.h"
+#include <math.h>
 #include <stdio.h>
 
 /* Three channels scanned back to back by ADC1 + DMA at 153.8 kHz
@@ -399,6 +400,234 @@ static void TestSpeedFilter() {
   }
 }
 
+/* ---- Direction from the pulse width (17 Dec 2026) -----------------------
+ * A model of one speed input as the ADC sees it: the sensor's current
+ * through the 100 ohm shunt gives a low level (1540 mV) with one high
+ * pulse per tooth (60 us forward, 120 us reverse), smoothed by the board
+ * RC (time constant tau), plus the noise seen on Damien's scope: small
+ * spikes of about 0.3 V every 25 us on the pin, and a little random noise.
+ * Optional "bursts" are bigger, short noise pulses that do cross the
+ * thresholds. The ADC takes one sample of this channel every 6.5 us.
+ */
+struct PulseModel {
+  double tau = 4.7e-6;     // RC time constant, s
+  double lowMv = 1540;     // level between pulses
+  double ampMv = 1290;     // pulse height above lowMv (fully settled)
+  double widthS = 60e-6;   // sensor pulse length
+  double hz = 200;         // pulses (teeth) per second
+  double spikeMv = 300;    // small spikes on the pin...
+  double spikeEvery = 25e-6, spikeLen = 2e-6;
+  double burstMv = 0;      // big noise pulses (0 = none)
+  double burstLen = 10e-6, burstEvery = 1.3e-3;
+  double t = 0, phase = 0.3, vc = 1540;
+  uint32_t seed = 1;
+  uint16_t Sample() {
+    const double dt = 1.0 / 153846.0, sub = dt / 10;
+    for (int i = 0; i < 10; i++) {
+      phase += hz * sub;
+      phase -= (long)phase;
+      bool on = hz > 0 && phase < widthS * hz;
+      double target = lowMv + (on ? ampMv : 0);
+      vc += (target - vc) * (1 - exp(-sub / tau));
+    }
+    t += dt;
+    double v = vc;
+    if (fmod(t, spikeEvery) < spikeLen)
+      v += spikeMv;
+    if (burstMv > 0 && fmod(t + 0.4e-3, burstEvery) < burstLen)
+      v += burstMv;
+    seed = seed * 1103515245u + 12345u;
+    v += (double)((int)((seed >> 16) % 61) - 30); // +-30 mV
+    if (v < 0)
+      v = 0;
+    if (v > 3300)
+      v = 3300;
+    return (uint16_t)AnaConv::ToCounts((int)v);
+  }
+};
+
+/// One sensor, its edge finder and the model, run in 10 ms steps.
+struct DirRig {
+  SpeedSensor s;
+  ScanEdges se;
+  PulseModel m;
+  uint32_t scans = 0;
+  int ticks = 0;
+  explicit DirRig(int pulseMin = 30, int fMin = 40, int fMax = 87, int rMin = 88,
+                  int rMax = 180, int hold = 850, int filt = 3) {
+    s.Configure(153846, 40, 100, 30); // OSS: 40 teeth
+    s.SetFilter((uint8_t)filt);
+    s.ConfigureDir((uint16_t)pulseMin, (uint16_t)fMin, (uint16_t)fMax, (uint16_t)rMin,
+                   (uint16_t)rMax, (uint16_t)hold);
+    se.edge[0].Configure((uint16_t)AnaConv::ToCounts(1750), (uint16_t)AnaConv::ToCounts(2300));
+  }
+  void Run(int ms) {
+    SpeedSensor *const one[1] = {&s};
+    uint16_t blk[64];
+    for (int k = 0; k < ms / 10; k++) {
+      ticks++;
+      while (scans * 100.0 / 153846.0 < ticks) {
+        for (int i = 0; i < 64; i++)
+          blk[i] = m.Sample();
+        se.Block(blk, 64, 1, one);
+        scans += 64;
+      }
+      s.Tick10ms();
+    }
+  }
+};
+
+static void TestDirection() {
+  // 1) Forward and reverse at a low speed, the faster RC (after the board
+  //    change) and the present slow one (tau about 15 us on the scope,
+  //    with the windows for it from README).
+  for (int slow = 0; slow < 2; slow++) {
+    for (int rev = 0; rev < 2; rev++) {
+      DirRig r = slow ? DirRig(40, 44, 102, 106, 180) : DirRig();
+      r.m.tau = slow ? 15e-6 : 4.7e-6;
+      r.m.widthS = rev ? 120e-6 : 60e-6;
+      r.m.hz = 200; // 300 rpm on 40 teeth
+      r.Run(200);
+      CHECK_EQ(r.s.Dir(), rev ? SpeedSensor::DIR_REV : SpeedSensor::DIR_FWD);
+      CHECK(r.s.Rpm() >= 295 && r.s.Rpm() <= 305);
+      CHECK_EQ(r.s.ShortCount(), 0u);
+      printf("  dir tau %2.1f us %s: pw %d us, %d rpm\n", r.m.tau * 1e6, rev ? "rev" : "fwd",
+             (int)r.s.PulseUs(), (int)r.s.Rpm());
+    }
+  }
+
+  // 2) The OEM tolerance limits (50 / 70 us forward, 102 / 138 us reverse)
+  //    at both pulse heights seen on the scope, faster RC: all classified.
+  {
+    const double widths[4] = {50e-6, 70e-6, 102e-6, 138e-6};
+    const double amps[2] = {1290, 1700};
+    for (int a = 0; a < 2; a++)
+      for (int w = 0; w < 4; w++) {
+        DirRig r;
+        r.m.ampMv = amps[a];
+        r.m.widthS = widths[w];
+        r.m.hz = 330;
+        r.Run(150);
+        CHECK_EQ(r.s.Dir(), w < 2 ? SpeedSensor::DIR_FWD : SpeedSensor::DIR_REV);
+      }
+  }
+
+  // 3) High speed: 3000 pulses a second (4500 rpm on 40 teeth) from a
+  //    standing start reads the direction (an unknown direction is never
+  //    held) and the right speed.
+  {
+    DirRig r;
+    r.m.hz = 3000;
+    r.Run(100);
+    CHECK_EQ(r.s.Dir(), SpeedSensor::DIR_FWD);
+    CHECK(r.s.Rpm() >= 4450 && r.s.Rpm() <= 4550);
+    DirRig q;
+    q.m.hz = 3000;
+    q.m.widthS = 120e-6;
+    q.Run(100);
+    CHECK_EQ(q.s.Dir(), SpeedSensor::DIR_REV);
+    CHECK(q.s.Rpm() >= 4450 && q.s.Rpm() <= 4550);
+  }
+
+  // 4) Hold above SpdDirHold (850 Hz): reverse first, then forward-width
+  //    pulses at 1500 Hz are not re-read (stays reverse); below 850 Hz
+  //    they are. Stopping (timeout) makes it unknown.
+  {
+    DirRig r;
+    r.m.widthS = 120e-6;
+    r.m.hz = 400;
+    r.Run(100);
+    CHECK_EQ(r.s.Dir(), SpeedSensor::DIR_REV);
+    r.m.widthS = 60e-6;
+    r.m.hz = 1500;
+    r.Run(100);
+    CHECK_EQ(r.s.Dir(), SpeedSensor::DIR_REV); // held
+    CHECK(r.s.PulseUs() < 87);                 // the width still shows
+    r.m.hz = 400;
+    r.Run(100);
+    CHECK_EQ(r.s.Dir(), SpeedSensor::DIR_FWD);
+    r.m.hz = 0;
+    r.Run(200);
+    CHECK_EQ(r.s.Dir(), SpeedSensor::DIR_UNKNOWN);
+    CHECK_EQ(r.s.Rpm(), 0);
+    // SpdDirHold 0: never held.
+    DirRig n(30, 40, 87, 88, 180, 0);
+    n.m.widthS = 120e-6;
+    n.m.hz = 1500;
+    n.Run(100);
+    n.m.widthS = 60e-6;
+    n.Run(100);
+    CHECK_EQ(n.s.Dir(), SpeedSensor::DIR_FWD);
+  }
+
+  // 5) One odd pulse does not flip the direction (two must agree).
+  {
+    SpeedSensor s;
+    s.Configure(153846, 40, 100, 30);
+    s.ConfigureDir(30, 40, 87, 88, 180, 850);
+    const uint32_t per = 769; // 200 Hz
+    for (int i = 0; i < 5; i++)
+      CHECK(s.Pulse(10, per)); // 65 us
+    CHECK_EQ(s.Dir(), SpeedSensor::DIR_FWD);
+    s.Pulse(19, per); // 123.5 us, once
+    CHECK_EQ(s.Dir(), SpeedSensor::DIR_FWD);
+    s.Pulse(10, per);
+    s.Pulse(30, per); // 195 us: neither window, no change
+    CHECK_EQ(s.Dir(), SpeedSensor::DIR_FWD);
+    s.Pulse(19, per);
+    s.Pulse(19, per);
+    CHECK_EQ(s.Dir(), SpeedSensor::DIR_REV);
+    CHECK_EQ(s.PulseUs(), 123);
+    CHECK(!s.Pulse(4, per)); // 26 us: noise
+    CHECK_EQ(s.ShortCount(), 1u);
+    CHECK_EQ(s.PulseUs(), 123); // not taken as the last width
+  }
+
+  // 6) Short noise pulses that cross both thresholds (1.2 V, 10 us, about
+  //    4 between teeth) with no speed filter (SpdFilt 1): SpdPulseMin
+  //    ignores them, so the speed stays right; with it off (0) they count
+  //    as teeth and the reading is several times too high.
+  {
+    DirRig r(30, 40, 87, 88, 180, 850, 1);
+    r.m.burstMv = 1200;
+    r.Run(300);
+    CHECK(r.s.ShortCount() > 100);
+    CHECK(r.s.Rpm() >= 295 && r.s.Rpm() <= 305);
+    CHECK_EQ(r.s.Dir(), SpeedSensor::DIR_FWD);
+    DirRig off(0, 40, 87, 88, 180, 850, 1);
+    off.m.burstMv = 1200;
+    off.Run(300);
+    CHECK_EQ(off.s.ShortCount(), 0u);
+    CHECK(off.s.Rpm() > 600);
+    printf("  dir noise bursts: SpdPulseMin 30 -> %d rpm (%u ignored), 0 -> %d rpm\n",
+           (int)r.s.Rpm(), (unsigned)r.s.ShortCount(), (int)off.s.Rpm());
+    // Same with the bigger pin spikes the faster RC lets through (0.9 V
+    // every 25 us, over the 2300 mV threshold): ignored too.
+    DirRig f;
+    f.m.spikeMv = 900;
+    f.Run(300);
+    CHECK(f.s.Rpm() >= 295 && f.s.Rpm() <= 305);
+    CHECK_EQ(f.s.Dir(), SpeedSensor::DIR_FWD);
+    // Bursts at 3000 pulses a second as well.
+    DirRig h(30, 40, 87, 88, 180, 850, 1);
+    h.m.burstMv = 1200;
+    h.m.burstEvery = 0.11e-3;
+    h.m.hz = 3000;
+    h.Run(100);
+    CHECK(h.s.ShortCount() > 100);
+    CHECK(h.s.Rpm() >= 4400 && h.s.Rpm() <= 4600);
+  }
+
+  // 7) With the filter off the teeth are counted at the rising edge as
+  //    before, but width and direction still work.
+  {
+    DirRig r(0);
+    r.Run(200);
+    CHECK_EQ(r.s.Dir(), SpeedSensor::DIR_FWD);
+    CHECK(r.s.Rpm() >= 295 && r.s.Rpm() <= 305);
+  }
+}
+
 void TestSpeedSens() {
   // 60 teeth, 1000 rpm -> 1000 edges/s -> 500 ticks at 500 kHz
   CHECK_EQ(SpeedSensor::PeriodToRpm(500000, 500, 60), 1000);
@@ -454,4 +683,5 @@ void TestSpeedSens() {
 
   TestScanEdges();
   TestSpeedFilter();
+  TestDirection();
 }

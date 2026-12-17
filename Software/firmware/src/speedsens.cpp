@@ -27,7 +27,9 @@ SpeedSensor::SpeedSensor()
     : timerHz(1000000), teeth(60), timeoutMs(100), minRpm(30), sumTicks(0),
       count(0), edgeSeen(false), msSinceEdge(0xFFFF), rpm(0), valid(false),
       refTicks(0), heldTicks(0), lastLong(false), lastMerged(false),
-      depthReq(1), depth(1), winPos(0) {
+      depthReq(1), depth(1), winPos(0), pulseMinUs(0), fwdMinUs(0),
+      fwdMaxUs(0), revMinUs(0), revMaxUs(0), holdHz(0), dir(DIR_UNKNOWN),
+      candDir(DIR_UNKNOWN), candCount(0), pulseUs(0), shortCount(0) {
   for (int i = 0; i < SPD_FILT_MAX; i++)
     winTicks[i] = winCount[i] = 0;
 }
@@ -48,6 +50,52 @@ void SpeedSensor::Configure(uint32_t hz, uint16_t t, uint16_t timeout,
   teeth = t ? t : 1;
   timeoutMs = timeout;
   minRpm = minR;
+}
+
+// Pulse checks (see speedsens.h). Defaults: all 0 = no filter, no
+// direction (windows 0..0 never match).
+void SpeedSensor::ConfigureDir(uint16_t pulseMin, uint16_t fwdMin, uint16_t fwdMax,
+                               uint16_t revMin, uint16_t revMax, uint16_t hold) {
+  pulseMinUs = pulseMin;
+  fwdMinUs = fwdMin;
+  fwdMaxUs = fwdMax;
+  revMinUs = revMin;
+  revMaxUs = revMax;
+  holdHz = hold;
+}
+
+// End of one high pulse. widthTicks = how long it was high, periodTicks =
+// time since the previous good tooth (both in timer ticks).
+bool SpeedSensor::Pulse(uint32_t widthTicks, uint32_t periodTicks) {
+  // Ticks to us in 32 bits (quick in the interrupt); anything over 4000
+  // ticks (26 ms at the scan rate) is far too long anyway: shown as 65535.
+  uint32_t us = widthTicks < 4000 ? (widthTicks * 1000000u) / timerHz : 0xFFFFu;
+  if (us < pulseMinUs) {
+    // Too short to be a sensor pulse: noise. Not a tooth.
+    if (shortCount < 0xFFFFFFFFu)
+      shortCount++;
+    return false;
+  }
+  if (DefersEdges())
+    Edge(periodTicks); // the tooth, now that it has passed the check
+  pulseUs = us > 0xFFFF ? 0xFFFF : (uint16_t)us;
+  // Fast (more than holdHz pulses a second) with a known direction: keep
+  // it. periodTicks * holdHz < timerHz is "period shorter than 1/holdHz".
+  if (dir != DIR_UNKNOWN && holdHz > 0 && periodTicks > 0 &&
+      (uint64_t)periodTicks * holdHz < timerHz)
+    return true;
+  uint8_t d = DIR_UNKNOWN;
+  if (us >= fwdMinUs && us <= fwdMaxUs)
+    d = DIR_FWD;
+  else if (us >= revMinUs && us <= revMaxUs)
+    d = DIR_REV;
+  if (d == DIR_UNKNOWN)
+    return true; // fits neither window: no change
+  candCount = (d == candDir && candCount < 255) ? candCount + 1 : 1;
+  candDir = d;
+  if (candCount >= DIR_CONFIRM)
+    dir = d;
+  return true;
 }
 
 // One edge with the time since the last one, in timer ticks.
@@ -153,6 +201,9 @@ void SpeedSensor::Tick10ms() {
     // nothing stale comes back after a stop.
     rpm = 0;
     valid = false;
+    dir = DIR_UNKNOWN; // stopped: the next pulses decide afresh
+    candDir = DIR_UNKNOWN;
+    candCount = 0;
     for (int i = 0; i < SPD_FILT_MAX; i++)
       winTicks[i] = winCount[i] = 0;
   } else if (nAll > 0) {
@@ -169,7 +220,7 @@ void SpeedSensor::Tick10ms() {
 // No scans yet, levels window empty.
 ScanEdges::ScanEdges() : n(0) {
   for (int c = 0; c < SCAN_MAX_CH; c++)
-    last[c] = 0;
+    last[c] = rise[c] = per[c] = 0;
   ResetLevels();
 }
 
@@ -226,10 +277,24 @@ void ScanEdges::Block(const volatile uint16_t *buf, int scans, int nch,
     const uint16_t *p = first;
     while ((p = ScanRun(p, end, nch, high ? (0xFFFF0000u | thrFall) : thrRise, lohi)) < end) {
       high = !high;
+      uint32_t at = n + (uint32_t)((p - first) / nch) + 1;
+      SpeedSensor *s = sens[c];
       if (high) {
-        uint32_t at = n + (uint32_t)((p - first) / nch) + 1;
-        sens[c]->Edge(at - last[c]); // dropped inside after a timeout
-        last[c] = at;
+        rise[c] = at;
+        if (!s->DefersEdges()) {
+          // No short-pulse filter: count the tooth now, as always.
+          per[c] = at - last[c];
+          s->Edge(per[c]); // dropped inside after a timeout
+          last[c] = at;
+        }
+      } else if (s->DefersEdges()) {
+        // Pulse over: a tooth only if it was long enough. A rejected
+        // pulse leaves last[] alone, so the next good tooth's period
+        // runs from the previous good one.
+        if (s->Pulse(at - rise[c], rise[c] - last[c]))
+          last[c] = rise[c];
+      } else {
+        s->Pulse(at - rise[c], per[c]); // width and direction only
       }
       p += nch;
     }

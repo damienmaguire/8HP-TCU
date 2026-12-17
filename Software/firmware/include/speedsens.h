@@ -52,6 +52,28 @@
  *    their total time over the last "depth" 10 ms windows (a time-weighted
  *    average period), so it stays right at low and high speed.
  * Depth 1 is exactly the old behaviour (this window only, no rejection).
+ *
+ * Direction and pulse width (ConfigureDir, 17 Dec 2026). The 8HP speed
+ * sensors are two-wire current sensors: a steady low current, and one
+ * short high-current pulse per tooth. The length of that pulse tells the
+ * direction: about 60 us forward and 120 us reverse (OEM 330e software
+ * windows 60 +- 10 us and 120 +- 18 us [C], Ian's RE). ScanEdges times
+ * each high pulse (from the rising to the falling threshold crossing) and
+ * hands it to Pulse():
+ *  - Noise filter: a pulse shorter than pulseMinUs is not a tooth (a real
+ *    one is never under about 45-50 us). It is counted in ShortCount()
+ *    and ignored: no tooth, and it does not split the tooth period.
+ *    With pulseMinUs = 0 this filter is off and the teeth are counted at
+ *    the rising edge exactly as before.
+ *  - Direction: a width inside the forward window means forward, inside
+ *    the reverse window reverse; anything else leaves the direction as
+ *    it was. Two pulses in a row must agree before it changes. Above
+ *    holdHz pulses per second the direction is held, not re-read (the
+ *    OEM does the same above 850 Hz [C]: a gearbox cannot reverse at
+ *    speed). After the speed timeout (stopped) it is unknown again.
+ * The widths are measured at the ADC, after the RC filter on the board,
+ * so they read a little longer than the sensor's own pulse; the windows
+ * are parameters to allow for that (README "Speed sensor direction").
  */
 class SpeedSensor
 {
@@ -77,6 +99,28 @@ public:
 
    static const uint8_t SPD_FILT_MAX = 8;
 
+   /// Direction readout (Dir()).
+   enum { DIR_UNKNOWN = 0, DIR_FWD = 1, DIR_REV = 2 };
+   /// Pulses in a row that must agree before the direction changes.
+   static const uint8_t DIR_CONFIRM = 2;
+   /// Pulse checks, all in microseconds at the ADC; holdHz in pulses per
+   /// second (0 = never hold). pulseMinUs 0 = no short-pulse filter.
+   void ConfigureDir(uint16_t pulseMinUs, uint16_t fwdMinUs, uint16_t fwdMaxUs,
+                     uint16_t revMinUs, uint16_t revMaxUs, uint16_t holdHz);
+   /// True when teeth are only counted once their pulse has ended and
+   /// passed the short-pulse filter (pulseMinUs > 0).
+   bool DefersEdges() const { return pulseMinUs > 0; }
+   /// From ScanEdges at the end of each high pulse: its width and the time
+   /// from the previous good tooth to this one, both in timer ticks.
+   /// Returns false if the pulse was too short (noise, ignored).
+   bool Pulse(uint32_t widthTicks, uint32_t periodTicks);
+   /// 0 unknown, 1 forward, 2 reverse.
+   uint8_t Dir() const { return dir; }
+   /// Width of the last good pulse in us (0 = none yet).
+   uint16_t PulseUs() const { return pulseUs; }
+   /// Pulses rejected as too short since start-up.
+   uint32_t ShortCount() const { return shortCount; }
+
 private:
    void Accept(uint32_t periodTicks, bool trust);
 
@@ -101,6 +145,13 @@ private:
    uint8_t winPos;
    uint32_t winTicks[SPD_FILT_MAX];
    uint32_t winCount[SPD_FILT_MAX];
+   // Direction and pulse width (Pulse(), edge interrupt; dir is reset by
+   // Tick10ms after a timeout).
+   uint16_t pulseMinUs, fwdMinUs, fwdMaxUs, revMinUs, revMaxUs, holdHz;
+   volatile uint8_t dir;
+   uint8_t candDir, candCount; // the last reading and how often in a row
+   volatile uint16_t pulseUs;
+   volatile uint32_t shortCount;
 };
 
 /// OEM substitute temperature when the ATF sensor is faulty [C].
@@ -114,6 +165,10 @@ const int32_t ATF_SUBSTITUTE_C = 120;
  * base, so the sensors are configured with the scan rate as timerHz.
  * Buffer layout: buf[scan * nch + ch]. Also keeps the lowest and highest
  * level seen per channel for the sensor diagnosis (mV levels).
+ * It also times each high pulse (rising to falling crossing) for the
+ * direction and the short-pulse filter (SpeedSensor::Pulse). When that
+ * filter is on, a tooth is reported at the end of its pulse, with the time
+ * from the previous good tooth's rising edge to this one's.
  */
 #define SCAN_MAX_CH 3
 class ScanEdges
@@ -131,7 +186,9 @@ public:
 
 private:
    uint32_t n;                 // scans processed so far
-   uint32_t last[SCAN_MAX_CH]; // scan count at the last edge per channel
+   uint32_t last[SCAN_MAX_CH]; // scan count at the last good rising edge
+   uint32_t rise[SCAN_MAX_CH]; // scan count at the latest rising edge
+   uint32_t per[SCAN_MAX_CH];  // period given to Edge() at that rise
    uint16_t mn[SCAN_MAX_CH], mx[SCAN_MAX_CH];
 };
 

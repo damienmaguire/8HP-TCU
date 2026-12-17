@@ -509,8 +509,10 @@ void Tcu::Tick10ms(const TcuInputs &in) {
   uint8_t allowed = 0;
   out.parkInhibit = false;
   out.giGear = GEAR_N;
-  // After R the car may roll backwards for a while. Speed sensors give no
-  // direction, so remember that until it has stopped or a forward gear is in.
+  // After R the car may roll backwards for a while. Remember that until it
+  // has stopped or a forward gear is in. (Since 17 Dec 2026 the speed
+  // sensors also report a direction, dirOut, from their pulse width; it is
+  // not used here yet until it has been proven on the car.)
   if (out.gear == GEAR_R)
     revRoll = true;
   else if ((out.gear >= GEAR_1 && out.gear <= GEAR_8) ||

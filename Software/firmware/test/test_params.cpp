@@ -61,8 +61,8 @@ static double DefaultOf(const char *name) {
   return -1;
 }
 
-static const int kNextParamId = 279; // keep equal to param_prj.h
-static const int kNextValueId = 2201;
+static const int kNextParamId = 285; // keep equal to param_prj.h
+static const int kNextValueId = 2207;
 
 static const int retired[] = {PARAM_RETIRED_IDS};
 
@@ -192,6 +192,11 @@ static const Frozen frozen[] = {
     {"flareRpm", 2198}, {"tqLatMs", 2199}, {"mtHyd", 2200},
     // Send rate of the mapped CAN frames (13 Dec 2026)
     {"CanPeriod", 277},
+    // Speed sensor direction and short-pulse filter (17 Dec 2026)
+    {"SpdPulseMin", 279}, {"SpdFwdMin", 280}, {"SpdFwdMax", 281},
+    {"SpdRevMin", 282}, {"SpdRevMax", 283}, {"SpdDirHold", 284},
+    {"dirIn", 2201}, {"dirOut", 2202}, {"pwIn", 2203}, {"pwOut", 2204},
+    {"spdInShort", 2205}, {"spdOutShort", 2206},
 };
 
 static const Entry *Find(const char *name) {

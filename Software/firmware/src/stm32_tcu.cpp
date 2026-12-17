@@ -426,6 +426,15 @@ static void ConfigureSpeed() {
   spdIn.SetFilter(filt);
   spdOut.SetFilter(filt);
   spdAux.SetFilter(filt);
+  // Pulse checks on the gearbox sensors (speedsens.h): short-pulse noise
+  // filter and direction from the pulse width. Not on n6 (aux), whose
+  // sensor type is not known: it keeps the plain edge counting.
+  uint16_t pMin = Param::GetInt(Param::SpdPulseMin);
+  uint16_t fMin = Param::GetInt(Param::SpdFwdMin), fMax = Param::GetInt(Param::SpdFwdMax);
+  uint16_t rMin = Param::GetInt(Param::SpdRevMin), rMax = Param::GetInt(Param::SpdRevMax);
+  uint16_t hold = Param::GetInt(Param::SpdDirHold);
+  spdIn.ConfigureDir(pMin, fMin, fMax, rMin, rMax, hold);
+  spdOut.ConfigureDir(pMin, fMin, fMax, rMin, rMax, hold);
   uint16_t lo = AnaConv::ToCounts(Param::GetInt(Param::SpdAdcLo));
   uint16_t hi = AnaConv::ToCounts(Param::GetInt(Param::SpdAdcHi));
   for (int i = 0; i < SPEED_NUM; i++)
@@ -1707,6 +1716,16 @@ static void Ms100Task() {
   Param::SetInt(Param::spdInHi, AnaConv::ToMv(SpdHi(0)));
   Param::SetInt(Param::spdOutLo, AnaConv::ToMv(SpdLo(1)));
   Param::SetInt(Param::spdOutHi, AnaConv::ToMv(SpdHi(1)));
+  // Direction from the pulse width, the last pulse width in us, and how
+  // many too-short (noise) pulses were ignored since start-up.
+  Param::SetInt(Param::dirIn, spdIn.Dir());
+  Param::SetInt(Param::dirOut, spdOut.Dir());
+  Param::SetInt(Param::pwIn, spdIn.PulseUs());
+  Param::SetInt(Param::pwOut, spdOut.PulseUs());
+  // (counts shown up to 1000000; the web values are fixed point)
+  uint32_t shIn = spdIn.ShortCount(), shOut = spdOut.ShortCount();
+  Param::SetInt(Param::spdInShort, (int32_t)(shIn > 1000000 ? 1000000 : shIn));
+  Param::SetInt(Param::spdOutShort, (int32_t)(shOut > 1000000 ? 1000000 : shOut));
   // Speed sensor diagnosis (diag.h): stuck level, or no edges while
   // the other shaft shows the car moving in a steady gear.
   {

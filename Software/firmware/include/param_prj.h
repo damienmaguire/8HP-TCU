@@ -27,8 +27,8 @@
    2. Temporary parameters (id = 0)
    3. Display values
  */
-// Next param id (increase when adding a new parameter!): 279
-// Next value id: 2201. Retired ids are never reused (test_params.cpp).
+// Next param id (increase when adding a new parameter!): 285
+// Next value id: 2207. Retired ids are never reused (test_params.cpp).
 // Retired parameter ids: once used by this firmware, now removed. A saved
 // parameter page may still hold them, so the start-up flash check
 // (flashguard.h) treats them as ours and parm_load() skips them.
@@ -233,6 +233,21 @@
   /* old unfiltered reading. Added after the last parameter so no other */  \
   /* parameter moves (saved values are found by ID).                    */  \
   PARAM_ENTRY(CAT_SPEED, SpdFilt, "", 1, 8, 3, 278)                            \
+  /* Speed sensor pulse checks (17 Dec 2026). Widths in us as measured  */  \
+  /* at the ADC, after the board RC filter. SpdPulseMin: shorter high   */  \
+  /* pulses are noise, ignored and counted (0 = off: teeth counted at   */  \
+  /* the rising edge as before). SpdFwdMin..Max / SpdRevMin..Max: the   */  \
+  /* forward / reverse windows (OEM 60+-10 / 120+-18 us at the sensor). */  \
+  /* SpdDirHold: above this many pulses a second the direction is held */  \
+  /* (OEM 850 Hz; 0 = never hold). Defaults suit the faster input RC   */  \
+  /* (3.3k / 1 nF); README "Speed sensor direction" has the values for */  \
+  /* the original 10k / 1 nF.                                           */  \
+  PARAM_ENTRY(CAT_SPEED, SpdPulseMin, "us", 0, 200, 30, 279)                   \
+  PARAM_ENTRY(CAT_SPEED, SpdFwdMin, "us", 0, 500, 40, 280)                     \
+  PARAM_ENTRY(CAT_SPEED, SpdFwdMax, "us", 0, 500, 87, 281)                     \
+  PARAM_ENTRY(CAT_SPEED, SpdRevMin, "us", 0, 500, 88, 282)                     \
+  PARAM_ENTRY(CAT_SPEED, SpdRevMax, "us", 0, 500, 180, 283)                    \
+  PARAM_ENTRY(CAT_SPEED, SpdDirHold, "Hz", 0, 10000, 850, 284)                 \
   VALUE_ENTRY(version, VERSTR, 2000)                                           \
   VALUE_ENTRY(opmode, OPMODES, 2001)                                           \
   VALUE_ENTRY(lasterr, errorListString, 2002)                                  \
@@ -428,7 +443,13 @@
   VALUE_ENTRY(slipMs, "ms", 2197)                                              \
   VALUE_ENTRY(flareRpm, "rpm", 2198)                                           \
   VALUE_ENTRY(tqLatMs, "ms", 2199)                                             \
-  VALUE_ENTRY(mtHyd, "Nm", 2200)
+  VALUE_ENTRY(mtHyd, "Nm", 2200)                                               \
+  VALUE_ENTRY(dirIn, DIRS, 2201)                                               \
+  VALUE_ENTRY(dirOut, DIRS, 2202)                                              \
+  VALUE_ENTRY(pwIn, "us", 2203)                                                \
+  VALUE_ENTRY(pwOut, "us", 2204)                                               \
+  VALUE_ENTRY(spdInShort, "", 2205)                                            \
+  VALUE_ENTRY(spdOutShort, "", 2206)
 
 // Generate the version string. This must be formatted without spaces to meet
 // the format requirements of the "units".
@@ -477,6 +498,8 @@
 #define TQSRCS "0=CAN, 1=Model, 2=Substitute, 3=Param"
 #define DIAGCODES "0=OK, 1=Open, 2=ShortBat, 3=ShortGnd, 4=RHigh, 5=RLow"
 #define SPDDIAGS "0=OK, 1=Open, 2=Short, 3=NoSignal"
+// Speed sensor direction from the pulse width (speedsens.h).
+#define DIRS "0=Unknown, 1=Forward, 2=Reverse"
 #define LEVERSTATES "0=P, 1=R, 2=N, 3=D, 4=M"
 #define ATFINPUTS "0=TempIn1, 1=TempIn2"
 #define GPOUTFUNCS "0=Off, 1=On, 2=StarterLock"

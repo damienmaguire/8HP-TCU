@@ -961,7 +961,8 @@ parameters to set once the value is known:
 | Fixed in the code, PROVISIONAL (no parameter) | PZYL pull-in 950 mA for 40 ms; PHOLD 270 mA; park hold above 50 rpm; TLE chopping 1 kHz, open-load threshold 2/8, slew 2.5 V/us; dither table and 125 Hz (Ian's 330e map) | see "Solenoid driver" | Ian, Bob, bench |
 | Speed sensor teeth | `TeethIn`, `TeethOut`, `TeethAux` (no pin) | 30 in / 40 out (Ian's 330e RE); the manuals say 28 input pulses, unconfirmed until benched | Q3, bench |
 | Speed timeout / minimum | `SpdTimeout`, `SpdMinRpm` | 100 ms, 30 rpm | Q3 |
-| Speed sensor ADC thresholds | `SpdAdcLo`, `SpdAdcHi` (read `spdInLo/Hi`, `spdOutLo/Hi` to set them) | 900 / 1200 mV (for 0.7 / 1.4 V) | bench, REV RC filter |
+| Speed sensor ADC thresholds | `SpdAdcLo`, `SpdAdcHi` (read `spdInLo/Hi`, `spdOutLo/Hi` to set them) | 1750 / 2300 mV (bench, 17 Dec 2026: OSS swings about 1.5 / 2.8 V) | bench, REV RC filter |
+| Speed sensor direction and noise filter | `SpdPulseMin`, `SpdFwdMin/Max`, `SpdRevMin/Max`, `SpdDirHold` (read `pwIn/pwOut`, `dirIn/dirOut`, `spdInShort/spdOutShort`) | 30 us; 40..87 us forward; 88..180 us reverse; 850 Hz (for the faster 3.3k / 1 nF input RC) | bench, see "Speed sensor direction" |
 | ATF / motor temp sensors | `AtfSource`, `AtfFixed`, `AtfInput`, `AtfRMin/Max` | fixed 40 degC for control until `AtfSource` is set to Sensor; both curves are hard-coded (`AnaConv::AtfTempC` / `MotTempC`, 10 degC Beta tables from Damien's 2 Dec 2026 readings). 6-50 C is measured/fitted; outside that range is extrapolated and provisional | Q4, Damien (which input is oil) |
 | Battery voltage scaling | `VbatScale` | 18330 mV full scale (8.2k / 1.8k divider) | Bob |
 | Analog shifter | `ShAnaR`, `ShAnaN`, `ShAnaMin`, `ShAnaMax` | 1500 / 3000 / 200 / 6000 mV | shifter not chosen |
@@ -985,6 +986,34 @@ parameters to set once the value is known:
 | 0x0A0 torque ceiling frame | none (fixed off, ceiling = torque class [I]) | off | Ian F11_SAM_ADDSCOPE 3 |
 | Interlock open thresholds | `IlOpenLow`, `IlOpenHigh` | 60 mA, 790 mA | Ian QA2 |
 | CAN loss behaviour | `CanLossTq` (hold gear is fixed) | hold gear, 600 Nm | Damien (decided 2026-11-23) |
+
+### Speed sensor direction
+
+The gearbox speed sensors are two-wire current sensors. Between teeth they
+draw a steady low current; each tooth gives one short high-current pulse.
+The pulse length tells the direction: about 60 us forward and 120 us
+reverse (OEM 330e software windows 60 +- 10 us and 120 +- 18 us, from Ian's
+work). The firmware times every high pulse on the ISS and OSS inputs from
+the moment it crosses `SpdAdcHi` until it falls back below `SpdAdcLo`,
+using the ADC samples (one every 6.5 us per input).
+
+- `pwIn` / `pwOut`: the last pulse width in us, as measured at the ADC.
+- `dirIn` / `dirOut`: 0 unknown, 1 forward, 2 reverse. Two pulses in a
+  row must agree before it changes. Above `SpdDirHold` pulses a second
+  (850 Hz, as the OEM) it is held, not re-read. Unknown again once stopped.
+- `SpdPulseMin`: a pulse shorter than this is noise (a real one is never
+  under about 45 us). It is ignored: not counted as a tooth, and it does not
+  cut the tooth period in two. `spdInShort` / `spdOutShort` count them.
+  0 turns this off (teeth counted at the rising edge, as before).
+- The direction is only shown; the shift logic does not use it yet.
+
+The widths read a little long because the board's RC filter delays the
+falling edge more than the rising one. The defaults suit the faster input
+filter (10k series resistor changed to 3.3k, 1 nF kept). With the original
+10k / 1 nF (the scope shows an effective time constant of about 15 us) use
+`SpdPulseMin` 40, `SpdFwdMin` 44, `SpdFwdMax` 102, `SpdRevMin` 106,
+`SpdRevMax` 180. Check `pwOut` at a steady speed in D and in R and set the
+windows either side of what it shows.
 
 ### Setup parameters (web interface dropdowns)
 
