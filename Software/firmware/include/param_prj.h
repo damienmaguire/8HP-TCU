@@ -91,8 +91,8 @@
   PARAM_ENTRY(CAT_SPEED, TeethAux, "", 1, 200, 60, 12)                         \
   PARAM_ENTRY(CAT_SPEED, SpdTimeout, "ms", 10, 130, 100, 13)                   \
   PARAM_ENTRY(CAT_SPEED, SpdMinRpm, "rpm", 0, 500, 30, 14)                     \
-  PARAM_ENTRY(CAT_SPEED, SpdAdcLo, "mV", 0, 3300, 900, 135)                    \
-  PARAM_ENTRY(CAT_SPEED, SpdAdcHi, "mV", 0, 3300, 1200, 136)                   \
+  PARAM_ENTRY(CAT_SPEED, SpdAdcLo, "mV", 0, 3300, 1750, 135)                   \
+  PARAM_ENTRY(CAT_SPEED, SpdAdcHi, "mV", 0, 3300, 2300, 136)                   \
   PARAM_ENTRY(CAT_ATF, AtfSource, ATFSRC, 0, 1, 0, 20)                         \
   PARAM_ENTRY(CAT_ATF, AtfFixed, "C", -40, 150, 40, 21)                        \
   PARAM_ENTRY(CAT_ATF, AtfInput, ATFINPUTS, 0, 1, 0, 143)                      \
