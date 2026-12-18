@@ -1057,6 +1057,24 @@ the shared RS1/RS2 sun gear):
   (1:1 direct, both brakes open) at 800 rpm will settle it: **200 Hz = 15
   teeth**, **400 Hz = 30 teeth**.
 
+### Conventional engine-driven 8HP vs 330e PHEV (18 Dec 2026, Ian's RE)
+
+Conventional torque-converter 8HPs — both Gen1 (`8HP45`/`8HP70`) and Gen2
+(`8HP50`/`8HP75`) — differ from the 330e PHEV on both the input speed sensor
+and the Park lock:
+
+| Item | Conventional 8HP (Gen1 & Gen2) | 330e PHEV (`GA8P75HZ` / Q030) |
+|---|---|---|
+| Input-side sensor (`PA0`) | True turbine/input sensor on P2 carrier (turns in every gear) | `n6` on Brake A drum / RS1-RS2 sun (0 Hz in 1st, 2nd, 7th, 8th, R) |
+| Tooth counts (out / in) | 40 out / **28 in** (8HP45/50 cals: F11 N47, F30 B48/B58, G01) or **30 in** (8HP70/75: F10 N57/N63, F15 N57) | 40 out / 30 in cal (`D_n_TuNoTeeth`); `n6` likely 15 teeth (confirm in 6th 1:1) |
+| Source for `n_t` | Direct from ISS (`NtSource = Sensor`) | Virtual `n_t` from CAN EM speed (`NtSource = CanMotorRpm`, `SWI_n_TuVirtOptCalcAlg = 0`) |
+| Park lock | **Monostable:** 7 EDS valves (no proportional POS), separate on/off park-release solenoid (~10 ohm) + continuous hold magnet (~25 ohm), fails safe to Park unpowered | **Bistable** (`SWI_InitPosByBistableParklock = 1`): 8 EDS valves including proportional POS + pulsed PHOLD magnet (100 ms..1 s) to engage Park |
+
+Firmware takeaway: keep `TeethIn` configurable (28 vs 30, or 15 for `n6`),
+use `NtSource = Sensor` on conventional boxes and `NtSource = CanMotorRpm`
+on the 330e, and support both monostable (conventional) and bistable (330e)
+Park modes by gearbox variant.
+
 ### Setup parameters (web interface dropdowns)
 
 | Parameter | Values | Default | What it does |
