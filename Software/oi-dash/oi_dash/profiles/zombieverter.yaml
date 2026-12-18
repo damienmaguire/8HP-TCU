@@ -1,0 +1,45 @@
+# Basic dashboard profile for the ZombieVerter VCU (Stm32-vcu).
+# Ids are from a recent Stm32-vcu param_prj.h; when connected over SDO the
+# device's own database wins, so other firmware versions still work.
+
+name: ZombieVerter VCU
+node_id: 3           # ZombieVerter SDO node (sdo.SetNodeId(3) in stm32_vcu.cpp)
+demo: zombieverter
+slow_every: 5
+
+signals:
+  speed:     {id: 2016, unit: rpm, label: Motor speed}
+  Veh_Speed: {id: 2017, unit: kph, label: Vehicle speed, rate: slow}
+  potnom:    {id: 2023, unit: "%", label: Throttle}
+  torque:    {id: 2018, unit: dig, label: Torque request}
+  dir:       {id: 2024, label: Direction, enum: "-1=Reverse, 0=Neutral, 1=Drive, 2=Park"}
+  opmode:    {id: 2002, label: Mode, enum: "0=Off, 1=Run, 2=Precharge, 3=PchFail, 4=Charge, 5=12VMaintain, 6=Preheat"}
+  udc:       {id: 2006, unit: V, label: HV battery, decimals: 1}
+  idc:       {id: 2012, unit: A, label: HV current, decimals: 1}
+  power:     {id: 2011, unit: kW, label: Power, decimals: 1}
+  tmphs:     {id: 2028, unit: C, label: Inverter temp, rate: slow}
+  tmpm:      {id: 2029, unit: C, label: Motor temp, rate: slow}
+  uaux:      {id: 2031, unit: V, label: 12 V supply, decimals: 2, rate: slow}
+  SOC:       {id: 2015, unit: "%", label: State of charge, rate: slow}
+  BMS_Vmin:  {id: 2084, unit: V, label: Cell min, decimals: 3, rate: slow}
+  BMS_Vmax:  {id: 2085, unit: V, label: Cell max, decimals: 3, rate: slow}
+
+layout:
+  gauges:
+    - {signal: speed, min: 0,    max: 10000, label: MOTOR, zones: [[8000, 9000, warn], [9000, 10000, danger]], major: 10}
+    - {signal: udc,   min: 0,    max: 450,   label: HV BATTERY, major: 9}
+    - {signal: idc,   min: -100, max: 400,   label: HV CURRENT, major: 10}
+    - {signal: tmpm,  min: 0,    max: 150,   label: MOTOR TEMP, zones: [[110, 130, warn], [130, 150, danger]], major: 6}
+    - {signal: uaux,  min: 8,    max: 16,    label: 12V, zones: [[8, 11, danger], [11, 11.8, warn]], major: 8}
+  gear_display: {selector: dir, title: DIRECTION}
+  bars:
+    title: DEMAND
+    items:
+      - {signal: potnom, label: PEDAL, max: 100}
+      - {signal: power,  label: kW,    max: 150}
+      - {signal: SOC,    label: SOC,   max: 100}
+  tiles: [opmode, power, tmphs, SOC, BMS_Vmin, BMS_Vmax, Veh_Speed, torque]
+  graphs:
+    - {title: Speed, signals: [speed]}
+    - {title: HV, signals: [udc, idc]}
+    - {title: Temperatures, signals: [tmphs, tmpm]}

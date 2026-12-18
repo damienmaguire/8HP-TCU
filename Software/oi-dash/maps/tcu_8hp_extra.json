@@ -1,0 +1,40 @@
+{
+    "version": 2,
+    "tx": [
+        {
+            "can_id": 1000,
+            "is_extended_frame": false,
+            "params": [
+                {
+                    "param": "tBoard",
+                    "position": 0,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "tleTemp",
+                    "position": 16,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "imPOS",
+                    "position": 32,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "imPZYL",
+                    "position": 48,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                }
+            ]
+        }
+    ],
+    "rx": []
+}

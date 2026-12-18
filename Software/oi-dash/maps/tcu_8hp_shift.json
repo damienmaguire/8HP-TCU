@@ -1,0 +1,143 @@
+{
+    "version": 2,
+    "tx": [
+        {
+            "can_id": 997,
+            "is_extended_frame": false,
+            "params": [
+                {
+                    "param": "pA",
+                    "position": 0,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "pB",
+                    "position": 16,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "pC",
+                    "position": 32,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "pD",
+                    "position": 48,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                }
+            ]
+        },
+        {
+            "can_id": 998,
+            "is_extended_frame": false,
+            "params": [
+                {
+                    "param": "pE",
+                    "position": 0,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "imA",
+                    "position": 16,
+                    "length": 12,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "imB",
+                    "position": 28,
+                    "length": 12,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "imC",
+                    "position": 40,
+                    "length": 12,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "inertia",
+                    "position": 52,
+                    "length": 2,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "zkzu",
+                    "position": 54,
+                    "length": 6,
+                    "gain": 1,
+                    "offset": 0
+                }
+            ]
+        },
+        {
+            "can_id": 999,
+            "is_extended_frame": false,
+            "params": [
+                {
+                    "param": "imD",
+                    "position": 0,
+                    "length": 12,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "imE",
+                    "position": 12,
+                    "length": 12,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "mTq",
+                    "position": 24,
+                    "length": 12,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "tqDelta",
+                    "position": 36,
+                    "length": 12,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "zkab",
+                    "position": 48,
+                    "length": 6,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "coast",
+                    "position": 54,
+                    "length": 2,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "tqClass",
+                    "position": 56,
+                    "length": 8,
+                    "gain": 0.1,
+                    "offset": 0
+                }
+            ]
+        }
+    ],
+    "rx": []
+}

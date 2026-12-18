@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oi-dash"
+version = "0.1.0"
+description = "Live dashboard (gauges and graphs) for openinverter / libopeninv devices, with a virtual gear lever for the 8HP TCU"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "GPL-3.0-or-later" }
+dependencies = [
+    "openinverter_can_tool>=0.5",
+    "PySide6>=6.5",
+    "pyqtgraph>=0.13.3",
+    "PyYAML>=6",
+    "numpy",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+oi-dash = "oi_dash.app:main"
+oi-shifts = "oi_dash.shifts:main"
+oi-gear = "oi_dash.gearlever:main"
+
+[tool.setuptools]
+packages = ["oi_dash", "oi_dash.sources", "oi_dash.widgets"]
+
+[tool.setuptools.package-data]
+oi_dash = ["profiles/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

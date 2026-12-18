@@ -1,0 +1,179 @@
+# Dashboard profile for Damien Maguire's open-source ZF 8HP TCU
+# (8HP-TCU firmware, names and ids from Software/firmware/include/param_prj.h
+#  at commit 7ce9e5a; the shift-analysis ids were re-checked against 3bf680b).
+#
+# How to read this file:
+#   signals:  every value the dashboard reads. "id" is the openinverter
+#             parameter number. When connected over SDO the device's own
+#             database is downloaded and wins over what is written here.
+#             rate: fast = read every polling round, slow = now and then,
+#                   shift = now and then, but every round while a shift runs.
+#             scale / display_unit only change how the number is SHOWN
+#             (recordings keep the device's own units).
+#             In listen (CAN map) mode a field is read as signed, unless
+#             the signal has an enum with no negative numbers, or
+#             "unsigned: true" (values that are never negative, such as
+#             gear R = 9 in a 4-bit field). "unsigned: false" forces signed.
+#   layout:   what goes where on the screen.
+
+name: ZF 8HP TCU
+node_id: 22          # the TCU answers SDO on node 22 (0x616 / 0x596)
+demo: tcu_8hp        # which built-in simulator to use with --demo
+slow_every: 8        # slow signals: spread over 8 rounds
+
+signals:
+  # --- speeds ---
+  nIn:      {id: 2012, unit: rpm, label: Input speed}
+  nOut:     {id: 2013, unit: rpm, label: Output speed}
+  nMot:     {id: 2015, unit: rpm, label: Motor speed (CAN), rate: slow}
+  slip:     {id: 2101, unit: rpm, label: Slip}
+  # --- gear and state ---
+  gear:     {id: 2003, label: Gear, enum: "0=N, 1=1st, 2=2nd, 3=3rd, 4=4th, 5=5th, 6=6th, 7=7th, 8=8th, 9=R"}
+  target:   {id: 2004, label: Target gear, enum: "0=N, 1=1st, 2=2nd, 3=3rd, 4=4th, 5=5th, 6=6th, 7=7th, 8=8th, 9=R"}
+  selector: {id: 2005, label: Selector, enum: "0=P, 1=R, 2=N, 3=D"}
+  opmode:   {id: 2001, label: Mode, enum: "0=Init, 1=Park, 2=Neutral, 3=Engage, 4=Drive, 5=Shift, 6=Safe"}
+  engphase: {id: 2011, label: Shift phase, enum: "0=Idle, 1=Fill, 2=Power, 3=Close, 4=Done"}
+  # --- shift internals, used by the Shifts view (rate: shift = once in a
+  #     while normally, every SDO round while a shift is running) ---
+  # zkzu / zkab are the OEM state numbers of the running shift (uint8 in
+  # the firmware, 0..18 and 0..16, see sas.h), never negative.
+  zkzu:     {id: 2009, label: On-coming clutch state (KZU), rate: shift, unsigned: true}
+  zkab:     {id: 2010, label: Off-going clutch state (KAB), rate: shift, unsigned: true}
+  inertia:  {id: 2103, label: Speed change running, rate: shift, enum: "0=Off, 1=On"}
+  coast:    {id: 2043, label: Coast shift, rate: shift, enum: "0=No, 1=Yes"}
+  tqDelta:  {id: 2017, unit: Nm, label: Torque request to inverter, rate: shift}
+  tqClass:  {id: 2113, unit: Nm, label: Gearbox torque class, rate: slow}
+  tcufault: {id: 2006, label: Fault, rate: slow, enum: "0=None, 1=Interlock, 2=Driver, 3=Undervolt, 4=Speed, 5=Config"}
+  shiftMd:  {id: 2105, label: Shift mode, rate: slow, enum: "0=Auto, 1=Manual, 2=VCU"}
+  # --- last-shift readouts (updated once at the end of every shift) ---
+  shiftMs:  {id: 2195, unit: ms, label: Shift time}
+  shiftRes: {id: 2196, label: Shift result, enum: "0=OK, 1=Timeout, 2=AbortBack, 3=AbortFwd, 4=Safe"}
+  slipMs:   {id: 2197, unit: ms, label: Slip time}
+  flareRpm: {id: 2198, unit: rpm, label: Flare}
+  tqLatMs:  {id: 2199, unit: ms, label: Torque latency}
+  mtHyd:    {id: 2200, unit: Nm, label: Hydraulic torque, decimals: 1}
+  # --- pressures (commanded, mbar) ---
+  pSys:     {id: 2026, unit: mbar, label: Line pressure, scale: 0.001, display_unit: bar, decimals: 1}
+  pA:       {id: 2021, unit: mbar, label: Clutch A, scale: 0.001, display_unit: bar, decimals: 1, rate: shift}
+  pB:       {id: 2022, unit: mbar, label: Clutch B, scale: 0.001, display_unit: bar, decimals: 1, rate: shift}
+  pC:       {id: 2023, unit: mbar, label: Clutch C, scale: 0.001, display_unit: bar, decimals: 1, rate: shift}
+  pD:       {id: 2024, unit: mbar, label: Clutch D, scale: 0.001, display_unit: bar, decimals: 1, rate: shift}
+  pE:       {id: 2025, unit: mbar, label: Clutch E, scale: 0.001, display_unit: bar, decimals: 1, rate: shift}
+  # --- valve currents: setpoint sent to the driver chip (mA) ---
+  iA:       {id: 2027, unit: mA, label: Valve A setpoint}
+  iB:       {id: 2028, unit: mA, label: Valve B setpoint}
+  iC:       {id: 2029, unit: mA, label: Valve C setpoint}
+  iD:       {id: 2030, unit: mA, label: Valve D setpoint}
+  iE:       {id: 2031, unit: mA, label: Valve E setpoint}
+  iSYS:     {id: 2032, unit: mA, label: Valve SYS setpoint}
+  iK0:      {id: 2033, unit: mA, label: Valve K0/TCC setpoint}
+  iPOS:     {id: 2080, unit: mA, label: Valve POS setpoint}
+  # --- valve currents: measured by the chip, updated every 100 ms ---
+  imA:      {id: 2164, unit: mA, label: Valve A measured, rate: shift}
+  imB:      {id: 2165, unit: mA, label: Valve B measured, rate: shift}
+  imC:      {id: 2166, unit: mA, label: Valve C measured, rate: shift}
+  imD:      {id: 2167, unit: mA, label: Valve D measured, rate: shift}
+  imE:      {id: 2168, unit: mA, label: Valve E measured, rate: shift}
+  imSYS:    {id: 2169, unit: mA, label: Valve SYS measured, rate: slow}
+  imCh7:    {id: 2170, unit: mA, label: Valve Ch7 (K0/TCC) measured, rate: slow}
+  imPOS:    {id: 2171, unit: mA, label: Valve POS measured, rate: slow}
+  imPZYL:   {id: 2172, unit: mA, label: Valve PZYL measured, rate: slow}
+  # --- temperatures, supply, misc ---
+  atfTemp:  {id: 2018, unit: C, label: ATF temp, rate: slow}
+  vbat:     {id: 2020, unit: mV, label: Supply, scale: 0.001, display_unit: V, decimals: 2, rate: slow}
+  tBoard:   {id: 2099, unit: C, label: Board temp, rate: slow}
+  tleTemp:  {id: 2177, unit: C, label: Valve driver temp, rate: slow}
+  mTq:      {id: 2016, unit: Nm, label: Torque in, rate: shift}
+  cpuload:  {id: 2040, unit: "%", label: CPU load, rate: slow}
+  canAct:   {id: 2039, label: CAN active, rate: slow, enum: "0=Off, 1=On"}
+
+layout:
+  # Round dials. min/max/zones are in the SHOWN units (bar, V ...).
+  gauges:
+    - {signal: nIn,     min: 0,   max: 7000, label: INPUT,  zones: [[5500, 6500, warn], [6500, 7000, danger]], major: 7}
+    - {signal: nOut,    min: 0,   max: 7000, label: OUTPUT, major: 7}
+    - {signal: pSys,    min: 0,   max: 20,   label: LINE PRESSURE, major: 10}
+    - {signal: atfTemp, min: -20, max: 150,  label: ATF TEMP, zones: [[-20, 20, cold], [110, 130, warn], [130, 150, danger]], major: 17}
+    - {signal: vbat,    min: 8,   max: 16,   label: SUPPLY, zones: [[8, 11, danger], [11, 11.8, warn], [15, 16, warn]], major: 8}
+    # Torque: the needle is mTq (the torque the TCU is working with), the
+    # amber triangle is tqDelta (the torque request sent to the inverter).
+    # Red above 249 Nm, the BMW 330e motor's limit. Both can be negative.
+    # In listen mode both come from the shift map (0x3E7), so load
+    # maps/tcu_8hp_shift.json too.
+    - {signal: mTq,     min: -100, max: 300, label: TORQUE, marker: tqDelta, marker_label: REQ, zones: [[249, 300, danger]], major: 8}
+  # Big gear read-out with the selector P R N D underneath.
+  gear_display: {gear: gear, target: target, selector: selector, title: GEAR}
+  # Bars for the solenoid valve currents (setpoint, with the measured value
+  # drawn as a white tick).
+  bars:
+    title: VALVE CURRENT  (mA)
+    items:
+      - {signal: iA,   measured: imA,   label: A,   max: 1500}
+      - {signal: iB,   measured: imB,   label: B,   max: 1500}
+      - {signal: iC,   measured: imC,   label: C,   max: 1500}
+      - {signal: iD,   measured: imD,   label: D,   max: 1500}
+      - {signal: iE,   measured: imE,   label: E,   max: 1500}
+      - {signal: iSYS, measured: imSYS, label: SYS, max: 1500}
+      - {signal: iK0,  measured: imCh7, label: K0,  max: 1500}
+      - {signal: iPOS, measured: imPOS, label: POS, max: 2000}
+  # Small text tiles.
+  tiles: [opmode, engphase, shiftMd, tcufault, shiftMs, shiftRes, slipMs, flareRpm, tqLatMs, mtHyd, slip, tBoard, tleTemp]
+  # Scrolling graphs, one row each. The menu on each row lets you pick any
+  # other signal.
+  graphs:
+    - {title: Speeds, signals: [nIn, nOut]}
+    - {title: Pressures, signals: [pSys, pA, pB, pC, pD, pE]}
+    - {title: Valve currents, signals: [iA, iB, iC, iD, iE]}
+  # A vertical line on every graph at each completed shift.
+  shift_markers:
+    trigger: [shiftMs, shiftRes, slipMs, flareRpm]
+    gear: gear
+    result: shiftRes
+    # Text under the gear read-out, and the shorter text on the graphs.
+    # Any signal name in {braces} is replaced by its value; {from} / {to}
+    # are the gears before and after the shift.
+    label: "{from} → {to}   {shiftMs} ms   {shiftRes}   slip {slipMs} ms"
+    graph_label: "{from}→{to} {shiftMs}ms\n{shiftRes}"
+    # The TCU updates shiftMs, slipMs and flareRpm all through a shift, so
+    # wait until they have stopped changing for this long before labelling.
+    quiet: 0.25
+  # The virtual gear lever (oi_dash/gearlever.py, widgets/lever.py).
+  # It writes ONLY ManualGear (1=P 2=R 3=N 4..11=1st..8th) over SDO and
+  # never saves. The id is only used when the device database can't be
+  # read (TCU param_prj.h: ManualGear id 171, 0..11).
+  gear_lever:
+    param: {name: ManualGear, id: 171, min: 0, max: 11}
+    gear: gear           # the TCU's own gear, shown as "TCU gear"
+    selector: selector   # used to confirm P
+    result: shiftRes     # last shift result and time, shown under it
+    time: shiftMs
+    # Read (never written): the TCU only obeys ManualGear with these set.
+    checks:
+      ShiftMode: {id: 127, want: 1, text: Manual}
+      CmdSource: {id: 3, want: 1, text: Param}
+  # The Shifts view (oi_dash/shifts.py). Each line says which signal above
+  # plays which part. A part that is left out, or that the device does not
+  # send, makes the numbers that need it show "n/a (signal not available)".
+  shifts:
+    gear: gear
+    target: target
+    opmode: opmode
+    n_in: nIn
+    n_out: nOut
+    zkzu: zkzu
+    zkab: zkab
+    inertia: inertia
+    coast: coast
+    tq_request: tqDelta
+    tq_actual: mTq
+    tq_class: tqClass
+    tq_latched: mtHyd
+    atf: atfTemp
+    result: shiftRes
+    fw_shift_ms: shiftMs
+    fw_slip_ms: slipMs
+    fw_flare_rpm: flareRpm
+    fw_tq_lat_ms: tqLatMs
+    pressure: {A: pA, B: pB, C: pC, D: pD, E: pE}
+    current_cmd: {A: iA, B: iB, C: iC, D: iD, E: iE}
+    current_meas: {A: imA, B: imB, C: imC, D: imD, E: imE}

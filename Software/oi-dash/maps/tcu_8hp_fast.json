@@ -1,0 +1,218 @@
+{
+    "version": 2,
+    "tx": [
+        {
+            "can_id": 992,
+            "is_extended_frame": false,
+            "params": [
+                {
+                    "param": "nIn",
+                    "position": 0,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "nOut",
+                    "position": 16,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "pSys",
+                    "position": 32,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "gear",
+                    "position": 48,
+                    "length": 4,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "target",
+                    "position": 52,
+                    "length": 4,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "selector",
+                    "position": 56,
+                    "length": 4,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "opmode",
+                    "position": 60,
+                    "length": 4,
+                    "gain": 1,
+                    "offset": 0
+                }
+            ]
+        },
+        {
+            "can_id": 993,
+            "is_extended_frame": false,
+            "params": [
+                {
+                    "param": "iA",
+                    "position": 0,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "iB",
+                    "position": 16,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "iC",
+                    "position": 32,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "iD",
+                    "position": 48,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                }
+            ]
+        },
+        {
+            "can_id": 994,
+            "is_extended_frame": false,
+            "params": [
+                {
+                    "param": "iE",
+                    "position": 0,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "iSYS",
+                    "position": 16,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "iK0",
+                    "position": 32,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "iPOS",
+                    "position": 48,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                }
+            ]
+        },
+        {
+            "can_id": 995,
+            "is_extended_frame": false,
+            "params": [
+                {
+                    "param": "shiftMs",
+                    "position": 0,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "shiftRes",
+                    "position": 16,
+                    "length": 4,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "engphase",
+                    "position": 20,
+                    "length": 4,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "slipMs",
+                    "position": 24,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "flareRpm",
+                    "position": 40,
+                    "length": 12,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "mtHyd",
+                    "position": 52,
+                    "length": 12,
+                    "gain": 1,
+                    "offset": 0
+                }
+            ]
+        },
+        {
+            "can_id": 996,
+            "is_extended_frame": false,
+            "params": [
+                {
+                    "param": "atfTemp",
+                    "position": 0,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "vbat",
+                    "position": 16,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "tqLatMs",
+                    "position": 32,
+                    "length": 16,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "tcufault",
+                    "position": 48,
+                    "length": 8,
+                    "gain": 1,
+                    "offset": 0
+                },
+                {
+                    "param": "slip",
+                    "position": 56,
+                    "length": 8,
+                    "gain": 0.25,
+                    "offset": 0
+                }
+            ]
+        }
+    ],
+    "rx": []
+}

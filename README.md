@@ -62,6 +62,7 @@ What each part does, the settings, and what is still open: [Software/firmware/RE
 - `TCM_Pinout.pdf` — pinout of the GA8P75HZ gearbox connector.
 - `Software/firmware/` — STM32 firmware, Makefile, Code::Blocks project (`tcu8hp.cbp`) and host tests. Two submodules: [libopeninv](https://github.com/damienmaguire/libopeninv) and [libopencm3](https://github.com/jsphuebner/libopencm3).
 - `CAN/` — F11 8HP CAN notes: message IDs, a CAN database (`.dbc`), and a map of the messages a controller has to handle.
+- `Software/oi-dash/` — oi-dash, a live dashboard for the TCU on a PC (dials, gear read-out, Shifts view, CSV recording and a virtual gear lever). How to install and use it: [Software/oi-dash/README.md](Software/oi-dash/README.md).
 
 ## Build
 
