@@ -367,15 +367,16 @@ are gone.
 
 **Valve defaults (Ian, V5_VALVE_DEFAULTS, all PROVISIONAL).** The shift
 valves A..E, LINE and TCC / K0 are 5.5 ohm coils, 0.05-0.85 A (A, B, TCC
-rising; C, D, E, LINE falling; the curves are the existing ones). PREL is
-not known yet (Damien is checking), so it is a plain valve channel with no
-dither. PZYL is about 11 ohm: 0.95 A pull-in for 40 ms, then the hold
-current `PzylCurrent` (default 400 mA); it may run at full duty without
-reaching 0.95 A on a low supply, which is fine; it needs at least 17 bar
-of line pressure. PHOLD measured 6.9 ohm on the bench and is driven at
-`PholdCurrent` (default 800 mA, up to 1000 mA), at least 100 ms
-(`ParkMagMin`) and at most 1 s per Park engage. Neither park coil is
-dithered. Dither for A..E and TCC / K0 (peak, by current): 0 up to
+rising; C, D, E, LINE falling; the curves are the existing ones). On the
+330e (9 valves, no separate PZYL coil): **POS** (pink side valve, IC11 CH2,
+`ChanPOS = 10`, measured ~6.15 ohm) is a plain valve channel with no dither,
+driven at `PosCurrent` (default 600 mA; OEM `I_EDSPSV` = 550 mA) to release
+Park (with >= 17 bar line pressure) and stay out of Park; **PHOLD** (IC10
+CH4, measured 6.9 ohm) is driven at `PholdCurrent` (default 800 mA, up to
+1000 mA) for `ParkMagMin`..`ParkMagMax` (100 ms..1 s, hard cap 1 s) only
+when engaging Park. Neither POS nor PHOLD is dithered. `ChanPZYL` (IC10
+CH5) is empty/unused on the 330e and is never driven by the bistable Park
+sequence. Dither for A..E and TCC / K0 (peak, by current): 0 up to
 0.12 A, 0.03 A at 0.15 A, 0.07 A at 0.31 A, 0.09 A at 0.39 A, 0.10 A
 from 0.43 to 0.55 A, 0.09 A at 0.574 A, 0.07 A at 0.62 A, 0 from 0.78 A
 (Ian's 330e map at 25 C, no temperature scaling yet); LINE a flat
@@ -389,9 +390,8 @@ a report only: it never forces the safe state or switches anything off.
 
 **Coil resistance estimate (`rA`..`rPZYL`, `rPHOLD`, milliohm).** The
 coils cannot be measured with a meter once the valve body is sealed in
-the gearbox, so the firmware's coil values are working defaults. At first
-power-up, read these spot values to check and correct them, PZYL and PREL
-above all. R = VBAT x duty / average current, all from the TLE's own
+the gearbox, so the firmware's coil values are working defaults. Read these spot values on a new gearbox to check the coil defaults
+(on the 330e bench: POS ~6.15 ohm, PHOLD 6.9 ohm, PZYL not fitted). R = VBAT x duty / average current, all from the TLE's own
 read-back of that channel. It is updated only while the channel is on at
 0.2 A or more with a steady current close to its setpoint, filtered
 (1/8 per 100 ms), and shows 0 otherwise. It includes the harness and the
@@ -400,10 +400,12 @@ it never changes a setpoint and never trips anything.
 
 ### Park lock safety (V5)
 
-On the V5 board PZYL and PHOLD are SPI-only channels of IC10, so they drop
-as soon as EN or RESN goes low or the chip is reset. If PZYL loses its
-current while the car moves, the park pawl can drop into the turning
-output gear. The firmware therefore follows one rule (`parksafe.*`):
+On the 330e bistable gearbox there is **no PZYL coil**: POS (IC11 CH2)
+holds the park piston out while moving (and in limp), and PHOLD (IC10 CH4)
+is only pulsed at standstill to engage Park. On conventional monostable
+8HPs with a separate PZYL coil, PZYL and PHOLD are SPI-only channels of
+IC10 and drop if EN or RESN goes low; the `parksafe.*` hold rule below
+covers that monostable case:
 
 * Once PZYL is energised (lock out) and the output shaft turns at 50 rpm
   or more (`PARK_HOLD_RPM`, PROVISIONAL), or its speed is not known, PZYL
@@ -833,8 +835,8 @@ Implemented:
   `KL_TPSYSCGPSAUS`; 0 = wait for ever) the TCU does what the OEM does
   with no working park sensor: it stops asking for the speed and the
   17 bar (also for `ParkRelHold` and the gear-in that follows) and lets
-  the release go ahead unconfirmed (PZYL, `ParkPNDelay`, magnet as
-  usual). `parkRelTmo` = 1 shows it until the lever is back in P, and
+  the release go ahead unconfirmed (`POS` on and `ParkPNDelay` as
+  usual, no `PHOLD` pulse on release). `parkRelTmo` = 1 shows it until the lever is back in P, and
   `ERR_PARKREL` is logged as a note. Only this wait is timed: the
   footbrake and standstill checks always apply, and the 2 s only start
   once they are met. P -> N `ParkPNDelay` (150 ms);
@@ -865,8 +867,8 @@ Implemented:
     the output shaft below `ParkEngNab` (5 rpm, OEM `N_ABBRTVPSEIN`, the
     stricter one). km/h is worked out from the output speed with
     `NabPerKmh` (output rpm per km/h, default 25 [I]: set it from the
-    axle ratio and tyre size). Until then the TCU stays in N (`parkInh`
-    = 1) with PZYL still on; only then do PZYL and the magnet go off.
+    axle ratio and tyre size). Until then the TCU stays in N (`parkInh` = 1) with `POS` still on;
+    only once stopped does `POS` drop to 0 mA and `PHOLD` pulse.
   * **Release** (P -> R / D / N): 17 bar stable for `ParkPNDelay`
     (150 ms) or the motor at `ParkRelRpm` (less 25 rpm), the output shaft
     below `ParkEngNab` (5 rpm, the same limit as for engaging; `parkInh`
@@ -877,18 +879,16 @@ Implemented:
     installs without CAN; debounced over 30 ms, active high). `brakePin`
     shows the input, `brake` the footbrake the TCU uses, and `parkBrkW`
     = 1 while it waits for the brake.
-  * **Magnet**: at most 1 s per energise (`ParkMagMax` is capped at
-    1000 ms, and the output itself is cut after 1 s, the `ParkHoldTest`
-    bench test included). It is not used to hold N with the motor off:
-    with no oil pressure the spring puts the lock in, which is the safe
-    way round. TIS says the OEM magnet holds the piston in N with the
-    engine stopped; that needs a hold current or pulsing we have not
-    measured, so it is not supported.
+  * **Magnet (`PHOLD`)**: at most 1 s per pulse (`ParkMagMax` is capped at
+    1000 ms, and the output itself is cut after 1 s, `ParkHoldTest`
+    included). On the 330e bistable lock, `PHOLD` is pulsed only to
+    **engage** Park (kicking the detent loose so the spring pulls the pawl
+    in), never to release or hold N.
   * **Auto-P** (engine off in drive; stopped in R/D with no pedal, belt
     off and door open, TIS) is **VCU logic**, not done in the TCU: the
     VCU sends P when it wants the lock in.
-  * In the safe state every coil is off, PZYL included, whatever the
-    speed: there the lock relies on the hydraulics (see "Safe state").
+  * In the safe state every pressure valve goes to 0 mA (6th gear, full
+    line pressure) while `POS` stays on above 50 rpm (see "Safe state").
 * **Gear-in from N while moving** (Damien's OK, bench first). At or
   below `EngageMaxRpm` (300 rpm output) D engages 1st, as before. Above
   it the TCU picks the lowest gear, up to `TopGear`, that puts the input
@@ -930,9 +930,11 @@ Implemented:
 
 Stubbed / not done yet:
 
-* **Park lock outputs**: written (see above) but off by default
-  (`ParkCtrl = 0`); PZYL is on IC10 CH5 (`ChanPZYL = 5`), PHOLD on
-  IC10 CH4; the magnet / PZYL order is [I].
+* **Conventional monostable Park mode**: the 330e bistable Park sequence
+  (`POS` + pulsed `PHOLD`) is implemented and bench-verified (off by
+  default, `ParkCtrl = 0`); a separate monostable mode (on/off park
+  solenoid + continuous hold magnet) is still to be added for conventional
+  engine-driven 8HPs.
 * **Electric oil pump (IEP) over LIN**: done to Ian's OEM read (see "LIN
   oil pump"), but untested on the TJA1021.
 * **n6 cross-check**: the third speed input is read
@@ -974,8 +976,7 @@ parameters to set once the value is known:
 |---|---|---|---|
 | Solenoid -> TLE92466ED channel | `ChanA` .. `ChanPZYL` (chip x 8 + channel 0..5, 255 = not fitted) | A 0, B 1, C 2, D 3, PZYL 5 (IC10), E 8, SYS 9, POS (PREL) 10, K0/TCC 11 (IC11) | Bob's V5 map |
 | Chip's own open-load check | `MaxOpenLoad` (name kept from V4) | on (valves only, never PZYL / PHOLD) | bench |
-| PZYL hold current | `PzylCurrent` | 400 mA (Bob / Ian, PROVISIONAL) | bench |
-| Fixed in the code, PROVISIONAL (no parameter) | PZYL pull-in 950 mA for 40 ms; PHOLD 270 mA; park hold above 50 rpm; TLE chopping 1 kHz, open-load threshold 2/8, slew 2.5 V/us; dither table and 125 Hz (Ian's 330e map) | see "Solenoid driver" | Ian, Bob, bench |
+| Fixed in the code, PROVISIONAL (no parameter) | park hold above 50 rpm; TLE chopping 1 kHz, open-load threshold 2/8, slew 2.5 V/us; dither table and 125 Hz (Ian's 330e map) | see "Solenoid driver" | Ian, Bob, bench |
 | Speed sensor teeth | `TeethIn`, `TeethOut`, `TeethAux` (no pin) | 30 in / 40 out in Q030 (`D_n_TuNoTeeth` / `D_n_AbNoTeeth`), but on the 330e `PA0` is `n6` (Brake A drum) and 3rd-gear bench data + `D_k_n6 = 1.5` points to 15 teeth (confirm in 6th 1:1) | Q3, Q030, bench |
 | Speed timeout / minimum | `SpdTimeout`, `SpdMinRpm` | 100 ms, 30 rpm | Q3 |
 | Speed sensor ADC thresholds | `SpdAdcLo`, `SpdAdcHi` (read `spdInLo/Hi`, `spdOutLo/Hi` to set them) | 1750 / 2300 mV (bench, 17 Dec 2026: OSS swings about 1.5 / 2.8 V) | bench, REV RC filter |
@@ -993,7 +994,7 @@ parameters to set once the value is known:
 | Gearbox type (tables, gear-in last clutch, ch7 default, LIN pump) | `GearboxType` | 0 = 8HP75 330e | Ian QA2, F11 diff |
 | Channel 7 (K0 / TCC) | `Ch7Mode`, `K0Press`, `TccPress`, `TccOnRpm`, `TccOffRpm`, `TccMinGear`, `TccRamp` | variant default (F11 TCC, 330e K0); K0 0 mbar (open); TCC 6000 mbar, 1500 / 1200 rpm, from 2nd, 200 mbar/10 ms (all TBD) | bench |
 | Park release | `ParkRelRpm`, `ParkRelHold`, `ParkRelTmo`, `ParkPNDelay` | 700 rpm, 2000 ms, 2000 ms (0 = off), 150 ms; the 17 bar is the calibration's `P_SYSMINPSAUS` (`ParkRelP` retired) | Ian 11 Q9d, park-release findings (`KL_TPSYSCGPSAUS`) [C] |
-| Park outputs | `ParkCtrl`, `PzylCurrent`, `ParkMagMin`, `ParkMagMax` | off, 550 mA, 100 ms, 1000 ms (max 1000) | Ian 12.1, bench |
+| Park outputs (330e bistable) | `ParkCtrl`, `PosCurrent`, `PholdCurrent`, `ParkMagMin`, `ParkMagMax` | off, 600 mA, 800 mA (0..1000), 100 ms, 1000 ms (max 1000) | bench-verified 18 Dec 2026 |
 | Park engage limit | `ParkEngKmh`, `NabPerKmh`, `ParkEngNab` | 5 km/h, 25 rpm per km/h [I], 5 rpm | TIS, `N_ABBRTVPSEIN` [C] |
 | Park release footbrake | `ParkBrake`, `BrakeIn` | VcuCan (required), off | TIS; 2 = bench bypass, 3 = 12 V brake input (PD1) |
 | Gear-in pressure source | `GearInMinP`, `GearInPumpMs`, `GearInMotRpm` | 8000 mbar, 1000 ms, 100 rpm | Ian 11 Q9d [I] |
@@ -1393,32 +1394,19 @@ Still open:
 11. Air-ingestion guard (30 s on a gradient / 500 s at speed) and the
     car-wash cut-off are not done.
 
-### Valves and speed sensors (Ian section 12) - bench items for Damien
+### Valves and speed sensors - resolved on the 330e bench (18 Dec 2026)
 
-* Valve map [I]: for an EV drop K0, leaving 8 proportional valves A..E,
-  SYS, POS, PZYL. POS = position valve (switch-over 420 mA, `I_EDSPOSV`
-  [C]). PZYL = park cylinder valve MvPZyl (550 mA `I_EDSPSV` + cold
-  offset). The park magnet PHOLD (IC10 CH4 on V5) is needed with PZYL.
-* Ian (`F11_SAM_ADDSCOPE.md` 4): OEM Sol1 = VFS7 (`SrvShr_idxSol1_C = 7`)
-  [C]; ch6 has the rising-valve class, so **ch6 = POS** [I]; SYS and
-  MvPZyl are ch8 / ch9, order unknown [H]. Bob's "OUT6 = PREL -> POS" is
-  refuted as a naming match: in the public pinout pin 6 "park release" is
-  the park cylinder valve (PZYL), and Bob's map already gives PZYL its
-  own channel (V5: IC10 CH5 / J5.42). On V5 PREL is IC11 CH2 / J5.3,
-  mapped to POS (`ChanPOS = 10`) as a plain valve until Damien knows
-  what it is.
-* The coils cannot be ohmed with the valve body sealed in the gearbox:
-  at first power-up read `rPOS` and `rPZYL` (and the others) to check the
-  coil defaults (see "Solenoid driver").
-* OEM OUT7 = Sol1, on/off, 0.95 A peak / 0.4 A hold; identity unproven.
-  Not used and not mapped. (This is the OEM ECU's OUT7.)
-* F11: 7 proportional (A..E, SYS, TCC); the next item at 0x19FE14 is
-  `KF_KIEDSCGFAACE`, not a POS curve. No K0, park, POS or Sol1 constants.
-* Speed: n_ab, n_t and n6 on both gearboxes, 60 ppr, 30 rpm minimum (the
-  `Teeth*` and `SpdMinRpm` defaults). n6 is a safety cross-check only.
-* Open for the bench: channel -> pin -> valve map (drive one channel at a
-  time), Sol1 identity, OEM OUT10 and OUT12-14, which connector input
-  n6 is on.
+* **330e has 9 coils total, no separate PZYL coil:** A..E, SYS, K0,
+  **POS** (pink side valve on IC11 CH2, `ChanPOS = 10`, ~6.15 ohm), and
+  **PHOLD** (IC10 CH4, 6.9 ohm). `ChanPZYL = 5` (IC10 CH5) is empty/open
+  and unused on the 330e.
+* **330e bistable Park verified:** `POS` held on (`PosCurrent`, 600 mA)
+  with >= 17 bar (`ParkRelRpm` = 700 rpm) releases and stays out of Park;
+  dropping `POS` to 0 mA and pulsing `PHOLD` at `PholdCurrent` (800 mA,
+  <= 1 s) engages Park. 12 V aux-pump emergency Park release also works.
+* **330e `PA0` speed input is `n6` (Brake A drum), not `n_t`:** see the
+  `n6` and conventional-vs-330e sections above (remaining bench check:
+  confirm 15 vs 30 teeth on `PA0` in 6th gear 1:1).
 
 ### For Bob
 
@@ -1433,8 +1421,6 @@ SPI pull-up and gap, OUT1..3, free pins. Still open:
   floats (and accept that a dead MCU keeps the last setpoints), a
   separate hold circuit for PZYL, or confirmation that the pawl ratchets
   safely above walking pace.
-* **PZYL resistance**: 5.15 ohm (a generic A2L model value) or 10-12 ohm?
-  The `rPZYL` estimate answers it at first power-up.
 * **J1 vs J5**: the netlist calls the header J5; `pinmap.md`'s J1 table
   shows pin 41 as NC, but CL_IN (PA15) is on J5.41 in the netlist.
 * Bob lists TIM1 / TIM3 full remaps: the firmware uses TIM3 full remap

@@ -47,7 +47,7 @@ Written so far, and not all of it tried on the hardware:
 
 - Solenoid and line-pressure control, and the shift maps.
 - Gear levers, in the table above. For the BMW GWS, the TCU can send the lever display message `0x3FD`. That sending stays off until you enable it.
-- Park lock. The outputs stay off until you enable them, and the wiring still needs a check on the bench.
+- Park lock (330e bistable `POS` + `PHOLD`). Bench-verified on 18 Dec 2026 (engage, release, and 12 V aux-pump emergency release); stays off by default (`ParkCtrl = 0`) until enabled.
 - LIN oil pump, for the 330e only. Off until you enable it.
 - Gear-in from N while the car is moving. Above a walking pace the TCU picks a gear that suits the road speed instead of 1st. R is only engaged at a standstill. On the 8HP install the motor only turns forwards (the inverter's forward direction line is tied to 12 V), so reverse comes from the gearbox's R gear alone.
 - Shift feel (13 Dec 2026): on the 330e the Normal drive mode uses the OEM electric-drive (EV) shift tables, the torque request follows the OEM shape with any torque add capped at +25 Nm, and a shift that goes wrong backs out to the old gear or finishes into the new one instead of going to limp. Three new settings (`TqScale`, `SlipScale`, `TqLeadMs`). Not yet tried in the car.
