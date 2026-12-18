@@ -372,8 +372,9 @@ not known yet (Damien is checking), so it is a plain valve channel with no
 dither. PZYL is about 11 ohm: 0.95 A pull-in for 40 ms, then the hold
 current `PzylCurrent` (default 400 mA); it may run at full duty without
 reaching 0.95 A on a low supply, which is fine; it needs at least 17 bar
-of line pressure. PHOLD is 24-26 ohm, driven at 270 mA, at least 100 ms
-(`ParkMagMin`) and at most 1 s per release. Neither park coil is
+of line pressure. PHOLD measured 6.9 ohm on the bench and is driven at
+`PholdCurrent` (default 800 mA, up to 1000 mA), at least 100 ms
+(`ParkMagMin`) and at most 1 s per Park engage. Neither park coil is
 dithered. Dither for A..E and TCC / K0 (peak, by current): 0 up to
 0.12 A, 0.03 A at 0.15 A, 0.07 A at 0.31 A, 0.09 A at 0.39 A, 0.10 A
 from 0.43 to 0.55 A, 0.09 A at 0.574 A, 0.07 A at 0.62 A, 0 from 0.78 A
@@ -838,11 +839,25 @@ Implemented:
   footbrake and standstill checks always apply, and the 2 s only start
   once they are met. P -> N `ParkPNDelay` (150 ms);
   N -> P 1000 / 500 / 300 / 150 ms at -30 / -15 / 0 / 40 degC (from a
-  drive range `KL_TVPSEIN`); with `ParkCtrl = 1` PZYL at `PzylCurrent`
-  (550 mA + cold offset up to 190 mA) while released and the park magnet
-  for `ParkMagMin`..`ParkMagMax` (100 ms .. 1 s) after a release.
-  `ParkCtrl` is 0 by default (outputs stay off) until the bench confirms
-  the PZYL channel and the sequence.
+  drive range `KL_TVPSEIN`).
+* **330e bistable park lock (18 Dec 2026, Ian's Q030 dump).** The 330e has
+  9 valves and no separate PZYL coil: the pink side valve POS (IC11 CH2)
+  pushes the park piston out, and the magnet PHOLD (IC10 CH4) is pulsed
+  only to engage Park. With `ParkCtrl = 1`:
+  * **Out of P / release (P -> N/D/R):** POS is on at `PosCurrent`
+    whenever P is not selected (leaving P, N, gear-in, drive, shifts).
+    The release still waits for 17 bar / `ParkRelRpm` as above. PHOLD is
+    never pulsed on a release.
+  * **Engage (N -> P at standstill):** POS goes to 0 mA as soon as P is
+    selected, and PHOLD is pulsed at `PholdCurrent` for `ParkMagMax`
+    (100 ms .. 1 s, hard cap 1 s) when the TCU reaches P. The pulse kicks
+    the detent loose so the spring pulls the pawl in.
+  * The PZYL channel (`ChanPZYL`) is never driven.
+  * `ParkHoldTest` pulses PHOLD at standstill in P or N, also while
+    `ValveTest` drives POS. It has its own 1 s limit, and switching it
+    off and on again starts a new pulse.
+  * `ParkCtrl` is 0 by default (park outputs stay off, POS keeps its
+    gear rule) until the bench confirms the sequence.
 * Park checks from the TIS cross-check (Ian, T.3 / T.4):
   * **Engage** (N -> P): only below `ParkEngKmh` (5 km/h, TIS) and with
     the output shaft below `ParkEngNab` (5 rpm, OEM `N_ABBRTVPSEIN`, the

@@ -68,9 +68,9 @@ enum ParkState
 {
    PARK_ENGAGED = 0,   // in P
    PARK_RELEASING = 1, // leaving P: waiting for the source / P->N delay
-   PARK_RELEASED = 2,  // out, PZYL holding it out
+   PARK_RELEASED = 2,  // out of P (330e: held out by the bistable detent)
    PARK_ENGAGING = 3,  // N -> P delay running
-   PARK_UNHELD = 4,    // INIT / SAFE: PZYL and magnet off, lock not held out
+   PARK_UNHELD = 4,    // INIT / SAFE: POS, PZYL and magnet off
 };
 
 enum Selector
@@ -143,12 +143,13 @@ struct TcuConfig
    int32_t parkRelHoldMs; // T_NMINEMPAUS_LLS_HAS 2000 ms [C]
    int32_t parkRelTmoMs;  // KL_TPSYSCGPSAUS 2000 ms [C], 0 = wait for ever
    int32_t pnDelayMs;     // P -> N state delay, T_VPARKSPPN 150 ms [C]
-   bool parkCtrl;         // drive PZYL and the park magnet (off = stub)
-   int32_t pzylI;         // PZYL current while released, 0.1 mA (I_EDSPSV
-                          // 550 mA [C]; cold offset added, I: PSV = PZYL)
+   bool parkCtrl;         // drive POS and the park magnet for the 330e
+                          // bistable park lock (off = stub, outputs stay off)
+   int32_t pzylI;         // no longer used for the outputs: the 330e has no
+                          // separate PZYL coil (kept so saved sets still load)
    int32_t parkMagMinMs;  // park magnet on at least (100 ms [C])
-   int32_t parkMagMaxMs;  // and at most (1000 ms [C]) per release; capped at
-                          // PARK_MAG_LIMIT_MS whatever the parameter says
+   int32_t parkMagMaxMs;  // and at most (1000 ms [C]) per Park engage; capped
+                          // at PARK_MAG_LIMIT_MS whatever the parameter says
    // Park engage (TIS cross-check T.3 / T.4). N -> P only once the car is
    // below parkEngKmh (TIS: never above 5 km/h) AND the output shaft is
    // below parkEngNab (OEM N_ABBRTVPSEIN 5 rpm [C], the stricter of the
@@ -271,7 +272,11 @@ struct TcuOutputs
    bool inertia;        // the running shift is in its inertia phase
    uint8_t parkState;   // ParkState
    bool tccLocked;      // TCC lock-up commanded closed
-   /* POS valve on. On in gear-in, drive and shifts; in the safe state it
+   /* POS valve on. With ParkCtrl off: on in gear-in, drive and shifts.
+    * With ParkCtrl on (330e bistable park lock) POS is also the valve that
+    * pushes the park piston out, so it is on whenever Park is not selected
+    * (N, gear-in, drive, shifts, and while leaving P) and off in P and
+    * while P is selected. In the safe state it
     * STAYS on while the car moves (Damien, 13 Dec 2026: the limp gear is
     * 6th, which needs POS) and drops once the car has stopped. */
    bool posOn;
@@ -350,6 +355,29 @@ private:
    int32_t onMs;
 };
 
+/** Bench pulse for the park magnet (ParkHoldTest), every 10 ms.
+ *
+ * Why this exists: the old code fed the park sequence request and the
+ * ParkHoldTest request into ONE OnTimeLimit. That limiter switches off
+ * after 1 s and stays off until its request drops to false. So once the
+ * test had been left on for more than 1 s, or the sequence had just used
+ * the magnet, a later ParkHoldTest could find the limiter already timed
+ * out and PHOLD stayed at 0 mA. Here the bench test has its own limiter
+ * and every change from "not requested" to "requested" starts a fresh
+ * pulse of at most PARK_MAG_LIMIT_MS. Pure logic, tested on the host. */
+class ParkTestPulse
+{
+public:
+   ParkTestPulse() : limit(), lastReq(false) {}
+   /// req = ParkHoldTest on and allowed (standstill in P or N, not safe).
+   /// Returns true while PHOLD should be on for the test.
+   bool Tick(bool req);
+
+private:
+   OnTimeLimit limit;
+   bool lastReq;
+};
+
 class Tcu
 {
 public:
@@ -397,6 +425,8 @@ private:
    int32_t pnMs;       // ms into the P -> N release
    int32_t npMs;       // ms into the N -> P delay
    int32_t relMs;      // ms since the last park release (-1 = none yet)
+   int32_t engMs;      // ms since Park was engaged (-1 = not engaged yet)
+   uint8_t prevMode;   // mode at the end of the previous tick
    int32_t relWaitMs;  // ms spent waiting for motor speed / pressure in P
    int32_t tipLeft;    // ms of tip override left (Auto)
    bool fromDrive;     // the N -> P delay started from a drive range

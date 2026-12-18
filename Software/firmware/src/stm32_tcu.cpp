@@ -1079,6 +1079,7 @@ static void Ms1Task() {
 static int32_t atfTemp = 40;
 static int32_t vbatmV = 12000;
 static OnTimeLimit parkMagLimit; // park magnet: at most 1 s per energise
+static ParkTestPulse parkTestPulse; // bench test (ParkHoldTest), own 1 s limit
 static Debounce brakeDeb; // 12 V brake input (PD1)
 static bool parkMagOn = false;   // park magnet output as driven
 
@@ -1300,16 +1301,29 @@ static void Ms10Task() {
   linWanted = linActive && linRule.Update(Param::GetInt(Param::LinPumpReq),
                                           in.n_t, atfTemp, o.pSys);
 
-  // Park-hold magnet PHOLD (IC10 CH4, 24-26 ohm, PHOLD_CURRENT): driven
-  // by the park sequence when ParkCtrl is on (Ian 12.1, 100 ms .. 1 s
-  // after a release), plus the bench test at standstill in P or N. Either
-  // way one energise lasts at most 1 s (PARK_MAG_LIMIT_MS); the bench test
-  // has to be switched off and on again for another pulse.
+  /* Park magnet PHOLD (IC10 CH4; the coil measured 6.9 ohm on the bench).
+   * On the 330e bistable park lock it is pulsed only to ENGAGE Park, by
+   * the park sequence when ParkCtrl is on (POS off, pulse 100 ms .. 1 s).
+   * The bench test ParkHoldTest pulses it at standstill in P or N, also
+   * while ValveTest drives POS, so the POS + PHOLD combinations can be
+   * tried. Both pulses are at PholdCurrent and each lasts at most 1 s
+   * (PARK_MAG_LIMIT_MS).
+   *
+   * Why the bench test has its own limiter (ParkTestPulse): before, the
+   * sequence request and ParkHoldTest shared one OnTimeLimit, which stays
+   * off after 1 s until its request drops. A ParkHoldTest left on, or a
+   * sequence pulse just before, could therefore leave PHOLD at 0 mA. Now
+   * every new bench request (ParkHoldTest switched off and on again)
+   * starts a fresh pulse. The test still has to be switched off and on
+   * again for another pulse. */
   bool standstillPN = in.n_ab == 0 && (o.mode == TCU_PARK || o.mode == TCU_NEUTRAL);
-  bool magReq = !o.safeOutputs &&
-                (o.parkMagnet || (Param::GetBool(Param::ParkHoldTest) && standstillPN));
-  parkMagOn = parkMagLimit.Tick(magReq, PARK_MAG_LIMIT_MS, 10);
-  valves.SetAux(VALVE_AUX_PHOLD, parkMagOn ? PHOLD_CURRENT : 0);
+  bool seqReq = !o.safeOutputs && o.parkMagnet;
+  bool testReq = !o.safeOutputs && Param::GetBool(Param::ParkHoldTest) && standstillPN;
+  bool seqOn = parkMagLimit.Tick(seqReq, PARK_MAG_LIMIT_MS, 10);
+  bool testOn = parkTestPulse.Tick(testReq);
+  parkMagOn = seqOn || testOn;
+  valves.SetAux(VALVE_AUX_PHOLD,
+                parkMagOn ? Param::GetInt(Param::PholdCurrent) * 10 : 0);
   // Spare outputs OUT1 / OUT2 (NCV8402 switches): StarterLock = on while
   // the TCU is in P or N [H: the polarity the starter interlock wants is
   // not known].
@@ -1356,9 +1370,10 @@ static void Ms10Task() {
     // POS: position valve, switch-over at 420 mA (I_EDSPOSV [C]). On in
     // gear-in, drive and shifts (Tcu::PosOutput), at PosCurrent.
     eds.SetCurrent(EDS_POS, o.posOn ? Param::GetInt(Param::PosCurrent) * 10 : 0);
-    // PZYL (park-lock cylinder valve MvPZyl, IC10 CH5 / J5.42): from the
-    // park sequence with ParkCtrl on, else 0, through the park-lock rule
-    // (pull-in pulse, held while moving).
+    // PZYL channel (IC10 CH5 / J5.42): not fitted on the 9-valve 330e,
+    // where the park lock is bistable and worked by POS and PHOLD. The
+    // park sequence keeps o.pzylI at 0, so this channel stays at 0 mA;
+    // the park-lock rule is kept for boards that do have the coil.
     eds.SetCurrent(EDS_PZYL, pzyl);
 
     // Bench valve test: only at standstill in P or N.

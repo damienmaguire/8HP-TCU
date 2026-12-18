@@ -27,7 +27,7 @@
    2. Temporary parameters (id = 0)
    3. Display values
  */
-// Next param id (increase when adding a new parameter!): 285
+// Next param id (increase when adding a new parameter!): 286
 // Next value id: 2207. Retired ids are never reused (test_params.cpp).
 // Retired parameter ids: once used by this firmware, now removed. A saved
 // parameter page may still hold them, so the start-up flash check
@@ -133,6 +133,12 @@
   PARAM_ENTRY(CAT_VALVE, TccSlipGear, "", 1, 8, 3, 259)                        \
   PARAM_ENTRY(CAT_VALVE, TccSlipRpm, "rpm", 0, 6000, 1800, 260)                \
   PARAM_ENTRY(CAT_VALVE, PzylCurrent, "mA", 0, 1000, 400, 188)                 \
+  /* PHOLD park magnet current (18 Dec 2026). On the 330e the park lock  */  \
+  /* is bistable: a short PHOLD pulse (at most 1 s) kicks the detent so  */  \
+  /* the spring can pull the pawl into Park. The OEM asks for 1.0 A on  */  \
+  /* this magnet (OUT11) and the coil on the bench measured 6.9 ohm, so  */  \
+  /* the old fixed 270 mA was far too weak. 800 mA default, up to 1 A.  */  \
+  PARAM_ENTRY(CAT_VALVE, PholdCurrent, "mA", 0, 1000, 800, 285)                \
   PARAM_ENTRY(CAT_SHIFT, ClutchApplyP, "mbar", 5000, 25000, 16500, 80)         \
   PARAM_ENTRY(CAT_SHIFT, LineOffset, "mbar", -5000, 10000, 0, 81)              \
   PARAM_ENTRY(CAT_SHIFT, LineMax, "mbar", 5000, 30000, 25000, 82)              \

@@ -61,7 +61,7 @@ static double DefaultOf(const char *name) {
   return -1;
 }
 
-static const int kNextParamId = 285; // keep equal to param_prj.h
+static const int kNextParamId = 286; // keep equal to param_prj.h
 static const int kNextValueId = 2207;
 
 static const int retired[] = {PARAM_RETIRED_IDS};
@@ -195,6 +195,8 @@ static const Frozen frozen[] = {
     // Speed sensor direction and short-pulse filter (17 Dec 2026)
     {"SpdPulseMin", 279}, {"SpdFwdMin", 280}, {"SpdFwdMax", 281},
     {"SpdRevMin", 282}, {"SpdRevMax", 283}, {"SpdDirHold", 284},
+    // PHOLD pulse current for the 330e bistable park lock (18 Dec 2026)
+    {"PholdCurrent", 285},
     {"dirIn", 2201}, {"dirOut", 2202}, {"pwIn", 2203}, {"pwOut", 2204},
     {"spdInShort", 2205}, {"spdOutShort", 2206},
 };
@@ -321,6 +323,8 @@ void TestParams() {
   // intervention (0x301) and the motor speed request (0x302) reach the VCU.
   CHECK(DefaultOf("CanTxEnable") == 1);
   // The 0x6C0 status stream stays off.
+  // PHOLD pulse current for the 330e bistable park lock: 800 mA default.
+  CHECK(DefaultOf("PholdCurrent") == 800);
   CHECK(DefaultOf("StreamEnable") == 0);
   // Damien (13 Dec 2026): mapped CAN frames every 10 ms by default, for
   // shift analysis. With an empty CAN map nothing is sent.

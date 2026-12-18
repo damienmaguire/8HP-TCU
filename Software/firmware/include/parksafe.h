@@ -59,9 +59,9 @@
 /// chip then runs at full duty, which is fine.
 #define PZYL_PULL_MS 40
 #define PZYL_PULL_IN 9500 // 0.1 mA
-/// PHOLD (park-hold magnet, 24-26 ohm) current. PROVISIONAL: Ian's
-/// estimate of the OEM average, 0.21-0.27 A. No pull-in peak, no dither;
-/// on for at least 100 ms (ParkMagMin) and at most 1 s per release.
+/// PHOLD (park magnet) current: now the parameter PholdCurrent (default
+/// 800 mA). This old fixed value assumed a 24-26 ohm coil; the bench coil
+/// measured 6.9 ohm and the OEM asks for 1.0 A. Kept only for reference.
 #define PHOLD_CURRENT 2700 // 0.1 mA
 
 class ParkSafe

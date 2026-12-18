@@ -754,7 +754,8 @@ static void TestPark() {
   CHECK(RunTicks(t, in, 2));
   CHECK_EQ(t.Out().mode, TCU_PARK);
   CHECK_EQ(t.Out().pzylI, 0);
-  CHECK(!t.Out().parkMagnet);
+  CHECK(t.Out().parkMagnet); // bistable lock: magnet pulsed to engage P
+  CHECK(!t.Out().posOn);     // POS off in P
   // Selector to N with the motor stopped: wait, ask for 700 rpm
   in.selector = SEL_N;
   in.n_mot = 0;
@@ -771,31 +772,38 @@ static void TestPark() {
   for (int i = 0; i < 14; i++)
     t.Tick10ms(in);
   CHECK_EQ(t.Out().mode, TCU_PARK);
-  CHECK_EQ(t.Out().pzylI, 5500); // 550 mA, no cold offset at 40 degC
+  CHECK_EQ(t.Out().pzylI, 0); // no PZYL coil on the 330e
+  CHECK(t.Out().posOn);       // POS on as soon as P is no longer the target
+  CHECK(!t.Out().parkMagnet); // the magnet is never used to release
   t.Tick10ms(in);
   CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
-  CHECK(t.Out().parkMagnet);
+  CHECK(!t.Out().parkMagnet);
+  CHECK(t.Out().posOn);
   CHECK_EQ(t.Out().nMotReq, 700);
-  // Magnet off after 1 s, motor request after 2 s
+  // Motor request ends after 2 s, POS stays on while out of P
   in.n_mot = 0;
   for (int i = 0; i < 100; i++)
     t.Tick10ms(in);
   CHECK(!t.Out().parkMagnet);
+  CHECK(t.Out().posOn);
   CHECK_EQ(t.Out().nMotReq, 700);
-  CHECK_EQ(t.Out().pzylI, 5500);
+  CHECK_EQ(t.Out().pzylI, 0);
   for (int i = 0; i < 100; i++)
     t.Tick10ms(in);
   CHECK_EQ(t.Out().nMotReq, 0);
-  // Back to P cold: N -> P 1000 ms at -30, PZYL off in P
+  // Back to P cold: N -> P 1000 ms at -30. POS drops as soon as P is
+  // selected; the magnet pulses once P is reached.
   in.temp = -30;
   in.selector = SEL_P;
   for (int i = 0; i < 99; i++)
     t.Tick10ms(in);
   CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
-  CHECK_EQ(t.Out().pzylI, 5500 + 1900); // cold offset +190 mA
+  CHECK(!t.Out().posOn); // P selected: POS off
+  CHECK(!t.Out().parkMagnet);
   t.Tick10ms(in);
   CHECK_EQ(t.Out().mode, TCU_PARK);
   CHECK_EQ(t.Out().pzylI, 0);
+  CHECK(t.Out().parkMagnet);
   // Measured pressure alone also releases
   in.selector = SEL_R;
   in.pMeas = 17500;
@@ -955,13 +963,13 @@ static void TestParkRelease() {
     CHECK_EQ(t.Out().nMotReq, 0); // no more motor request
     CHECK(t.Out().pSys < pRel);    // and no 17 bar floor
     CHECK_EQ(t.Out().mode, TCU_PARK);
-    CHECK(t.Out().pzylI > 0); // PZYL fires: the normal release goes on
+    CHECK(t.Out().posOn); // POS on: the normal release goes on
     for (int i = 0; i < 14; i++)
       t.Tick10ms(in);
     CHECK_EQ(t.Out().mode, TCU_NEUTRAL); // after ParkPNDelay, as usual
     CHECK(t.Out().parkRelTmo);           // still shown after the release
-    CHECK(t.Out().pzylI > 0);
-    CHECK(t.Out().parkMagnet);
+    CHECK(t.Out().posOn);
+    CHECK(!t.Out().parkMagnet); // no magnet on a release
     CHECK_EQ(t.Out().nMotReq, 0); // no ParkRelHold request either
     CHECK(t.Out().pSys < pRel);
     // Back to P clears it; the next release asks for speed again.
@@ -1745,7 +1753,7 @@ static void TestParkTis() {
     t.Tick10ms(in);
   CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
   CHECK(t.Out().parkInhibit);
-  CHECK(t.Out().pzylI > 0);
+  CHECK(!t.Out().posOn); // P selected: POS off, no magnet until in P
   // Still creeping at 5 rpm (well under 1 km/h): still held
   in.n_ab = 5;
   for (int i = 0; i < 50; i++)
@@ -1772,14 +1780,15 @@ static void TestParkTis() {
       u.Tick10ms(ui);
     CHECK_EQ(u.Out().mode, TCU_PARK);
   }
-  // Stopped: the 150 ms delay runs, then P with PZYL and magnet off
+  // Stopped: the 150 ms delay runs, then P, and the magnet pulses
   in.n_ab = 0;
   for (int i = 0; i < 16; i++)
     t.Tick10ms(in);
   CHECK_EQ(t.Out().mode, TCU_PARK);
   CHECK(!t.Out().parkInhibit);
   CHECK_EQ(t.Out().pzylI, 0);
-  CHECK(!t.Out().parkMagnet);
+  CHECK(t.Out().parkMagnet);
+  CHECK(!t.Out().posOn);
   // Release with pressure but no footbrake: waits
   in.selector = SEL_D;
   in.pMeas = 17500;
@@ -1802,8 +1811,8 @@ static void TestParkTis() {
   t.Tick10ms(in);
   CHECK(t.Out().mode != TCU_PARK);
   CHECK(!t.Out().parkBrakeWait);
-  // Magnet: on after the release, off by 1 s although ParkMagMax = 5 s
-  CHECK(t.Out().parkMagnet);
+  // Magnet: never on for a release, even though ParkMagMax = 5 s
+  CHECK(!t.Out().parkMagnet);
   int onTicks = 0;
   for (int i = 0; i < 300; i++) {
     t.Tick10ms(in);
@@ -2129,7 +2138,211 @@ static void TestSoftAbort() {
   CHECK(!t.Out().posOn);
 }
 
+
+/* 330e Q030 bistable park lock (Ian, 18 Dec 2026): POS on whenever Park is
+ * not selected, off in / targeting P; PHOLD pulsed only when P is engaged;
+ * the PZYL channel never driven. */
+static void TestBistablePark() {
+  TcuConfig c = Cfg();
+  c.parkCtrl = true;
+  c.parkRelRpm = 700;
+  Tcu t;
+  t.Configure(c);
+  TcuInputs in = In();
+  in.temp = 40;
+  in.selector = SEL_P;
+  t.Ready();
+  // Power-up in N with P selected: goes to P, magnet pulse starts
+  int guard = 0;
+  while (t.Out().mode != TCU_PARK && guard++ < 100)
+    t.Tick10ms(in);
+  CHECK_EQ(t.Out().mode, TCU_PARK);
+  CHECK(t.Out().parkMagnet);
+  CHECK(!t.Out().posOn);
+  CHECK_EQ(t.Out().pzylI, 0);
+  // Magnet on for ParkMagMax (1 s) in total, then off; POS stays off in P
+  int on = 1;
+  for (int i = 0; i < 300; i++) {
+    t.Tick10ms(in);
+    if (t.Out().parkMagnet)
+      on++;
+    CHECK(!t.Out().posOn);
+    CHECK_EQ(t.Out().pzylI, 0);
+  }
+  CHECK_EQ(on, 100);
+  CHECK(!t.Out().parkMagnet);
+
+  // Release P -> N: POS on while waiting for the motor, no magnet
+  in.selector = SEL_N;
+  for (int i = 0; i < 50; i++)
+    t.Tick10ms(in);
+  CHECK_EQ(t.Out().mode, TCU_PARK);
+  CHECK(t.Out().parkWait);
+  CHECK(t.Out().posOn);
+  CHECK(!t.Out().parkMagnet);
+  in.n_mot = 720;
+  for (int i = 0; i < 40; i++) {
+    t.Tick10ms(in);
+    CHECK(!t.Out().parkMagnet); // never on during or after a release
+    CHECK(t.Out().posOn);
+    CHECK_EQ(t.Out().pzylI, 0);
+  }
+  CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
+  in.n_mot = 0;
+
+  // N -> D: POS stays on in gear
+  CHECK(EngageTo(t, in, SEL_D));
+  CHECK(t.Out().posOn);
+
+  // D -> P while moving: held in N (targeting P), POS off, no magnet yet
+  in.selector = SEL_P;
+  in.n_ab = 300;
+  for (int i = 0; i < 30; i++)
+    t.Tick10ms(in);
+  CHECK_EQ(t.Out().mode, TCU_NEUTRAL);
+  CHECK(!t.Out().posOn);
+  CHECK(!t.Out().parkMagnet);
+  // Stopped: N -> P, then the magnet pulse, POS off
+  in.n_ab = 0;
+  guard = 0;
+  while (t.Out().mode != TCU_PARK && guard++ < 100) {
+    t.Tick10ms(in);
+    if (t.Out().mode != TCU_PARK)
+      CHECK(!t.Out().parkMagnet); // not before P is reached
+  }
+  CHECK_EQ(t.Out().mode, TCU_PARK);
+  CHECK(t.Out().parkMagnet);
+  CHECK(!t.Out().posOn);
+
+  // Leaving P during the engage pulse stops the magnet at once
+  in.selector = SEL_D;
+  t.Tick10ms(in);
+  CHECK(!t.Out().parkMagnet);
+  CHECK(t.Out().posOn);
+
+  // ParkMagMax shorter than 1 s shortens the pulse
+  {
+    TcuConfig k = c;
+    k.parkMagMaxMs = 300;
+    Tcu u;
+    u.Configure(k);
+    TcuInputs ui = In();
+    ui.selector = SEL_P;
+    u.Ready();
+    guard = 0;
+    while (u.Out().mode != TCU_PARK && guard++ < 100)
+      u.Tick10ms(ui);
+    int onU = u.Out().parkMagnet ? 1 : 0;
+    for (int i = 0; i < 100; i++) {
+      u.Tick10ms(ui);
+      if (u.Out().parkMagnet)
+        onU++;
+    }
+    CHECK_EQ(onU, 30);
+  }
+  // ParkMagMax above 1 s is capped at 1 s
+  {
+    TcuConfig k = c;
+    k.parkMagMaxMs = 5000;
+    Tcu u;
+    u.Configure(k);
+    TcuInputs ui = In();
+    ui.selector = SEL_P;
+    u.Ready();
+    guard = 0;
+    while (u.Out().mode != TCU_PARK && guard++ < 100)
+      u.Tick10ms(ui);
+    int onU = u.Out().parkMagnet ? 1 : 0;
+    for (int i = 0; i < 300; i++) {
+      u.Tick10ms(ui);
+      if (u.Out().parkMagnet)
+        onU++;
+    }
+    CHECK_EQ(onU, 100);
+  }
+  // ParkCtrl off: no magnet, and POS keeps its old rule (off in N and P)
+  {
+    TcuConfig k = c;
+    k.parkCtrl = false;
+    Tcu u;
+    u.Configure(k);
+    TcuInputs ui = In();
+    ui.selector = SEL_N;
+    u.Ready();
+    for (int i = 0; i < 10; i++)
+      u.Tick10ms(ui);
+    CHECK_EQ(u.Out().mode, TCU_NEUTRAL);
+    CHECK(!u.Out().posOn);
+    ui.selector = SEL_P;
+    for (int i = 0; i < 40; i++) {
+      u.Tick10ms(ui);
+      CHECK(!u.Out().parkMagnet);
+    }
+    CHECK_EQ(u.Out().mode, TCU_PARK);
+    CHECK(!u.Out().posOn);
+    CHECK_EQ(u.Out().pzylI, 0);
+  }
+}
+
+/* ParkHoldTest bench pulse. Models the stm32_tcu.cpp output stage: the
+ * sequence limiter and the bench limiter are separate, and PHOLD is on if
+ * either says so. ValveTest does not appear: it never gated the test. */
+static void TestParkHoldTestPulse() {
+  // 1) Bench pulse while ValveTest drives POS: fires for 1 s, then off
+  ParkTestPulse bench;
+  OnTimeLimit seq;
+  int on = 0;
+  for (int i = 0; i < 150; i++) {
+    bool seqOn = seq.Tick(false, PARK_MAG_LIMIT_MS, 10);
+    bool testOn = bench.Tick(true); // ParkHoldTest = 1, standstill in P
+    if (seqOn || testOn)
+      on++;
+  }
+  CHECK_EQ(on, 100);
+
+  // 2) The old shared limiter: a request that stayed on past 1 s (here the
+  // sequence pulse, or a ParkHoldTest left on) kept PHOLD off afterwards.
+  OnTimeLimit shared;
+  for (int i = 0; i < 150; i++)
+    shared.Tick(true, PARK_MAG_LIMIT_MS, 10); // request never dropped
+  CHECK(!shared.Tick(true, PARK_MAG_LIMIT_MS, 10));
+
+  // 3) New request after the test was switched off: fresh 1 s pulse
+  for (int i = 0; i < 5; i++)
+    CHECK(!bench.Tick(false));
+  on = 0;
+  for (int i = 0; i < 150; i++)
+    if (bench.Tick(true))
+      on++;
+  CHECK_EQ(on, 100);
+
+  // 4) Sequence pulse running at the same time does not block the test,
+  // and the sequence limiter timing out does not stop a new test pulse.
+  ParkTestPulse b2;
+  OnTimeLimit s2;
+  for (int i = 0; i < 100; i++)
+    s2.Tick(true, PARK_MAG_LIMIT_MS, 10); // sequence used up its 1 s
+  on = 0;
+  for (int i = 0; i < 150; i++) {
+    bool seqOn = s2.Tick(true, PARK_MAG_LIMIT_MS, 10);
+    bool testOn = b2.Tick(true);
+    CHECK(!seqOn);
+    if (testOn)
+      on++;
+  }
+  CHECK_EQ(on, 100);
+
+  // 5) Switching the test off early ends the pulse, and on again restarts
+  ParkTestPulse b3;
+  for (int i = 0; i < 20; i++)
+    CHECK(b3.Tick(true));
+  CHECK(!b3.Tick(false));
+  CHECK(b3.Tick(true));
+}
+
 void TestTcu() {
+  TestBistablePark();
+  TestParkHoldTestPulse();
   TestSoftAbort();
   TestDriveMode();
   TestParkState();

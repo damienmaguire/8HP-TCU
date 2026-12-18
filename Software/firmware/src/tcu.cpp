@@ -40,7 +40,8 @@ static int32_t Max(int32_t a, int32_t b) { return a > b ? a : b; }
 Tcu::Tcu()
     : cfg(), out(), dntFilt(0), lastNt(0), ndSynFilt(0), lastNdSyn(0),
       tqRamp(0), tqRampStep(0), gearErrMs(0), firstTick(true),
-      fromPark(false), pnMs(0), npMs(0), relMs(-1), relWaitMs(0), tipLeft(0),
+      fromPark(false), pnMs(0), npMs(0), relMs(-1), engMs(-1), prevMode(TCU_INIT),
+      relWaitMs(0), tipLeft(0),
       fromDrive(false), revRoll(false), tccLocked(false) {
   out.mode = TCU_INIT;
   out.gear = GEAR_N;
@@ -290,10 +291,6 @@ static bool ParkReleaseOk(const TcuConfig &cfg, const TcuInputs &in) {
  * 0 / 40 degC. From a drive range the OEM uses KL_TVPSEIN instead. */
 static const int32_t npT[4] = {-30, -15, 0, 40};
 static const int32_t npMsTab[4] = {1000, 500, 300, 150};
-/* PZYL cold offset [C values, I: PSV = PZYL]: +190 / 170 / 50 / 0 mA at
- * -30 / -20 / 0 / 20 degC, in 0.1 mA. */
-static const int32_t pzT[4] = {-30, -20, 0, 20};
-static const int32_t pzOfs[4] = {1900, 1700, 500, 0};
 
 // Gear-in only once something makes oil pressure (pump running or motor turning).
 bool Tcu::PressureSource(const TcuInputs &in) const {
@@ -304,7 +301,21 @@ bool Tcu::PressureSource(const TcuInputs &in) const {
   return cfg.gearInMotRpm > 0 && in.n_mot >= cfg.gearInMotRpm;
 }
 
-// Park release help: motor speed request, park cylinder valve and hold magnet.
+/* Park lock outputs: motor speed request, POS and the park magnet.
+ *
+ * The 330e (Q030) has a BISTABLE park lock and only 9 valves: there is no
+ * separate park cylinder valve (PZYL). Ian's Q030 dump (18 Dec 2026):
+ *  - the single pink side valve POS (IC11 CH2) pushes the park piston OUT
+ *    of Park. The OEM drives it at 550 mA whenever Park is NOT the target
+ *    and keeps it on while out of Park; it goes to 0 mA for Park.
+ *  - the park magnet PHOLD (IC10 CH4, OUT11 on the OEM) is pulsed only to
+ *    ENGAGE Park: with POS off, the pulse kicks the mechanical detent
+ *    loose and the spring pulls the pawl into Park. The detent then holds
+ *    the lock in or out with no current at all.
+ *  - releasing Park never uses the magnet: line pressure through POS
+ *    pushes the piston out and the detent latches it out.
+ * So out.pzylI stays 0: nothing is wired to the PZYL channel (ChanPZYL)
+ * on this gearbox, and driving it would only raise an "open" report. */
 void Tcu::ParkOutputs(const TcuInputs &in) {
   if (relMs >= 0 && relMs < 0x7FFFFFF)
     relMs += TCU_TICK_MS;
@@ -322,20 +333,35 @@ void Tcu::ParkOutputs(const TcuInputs &in) {
     req = Max(req, cfg.pumpFaultRpm);
   out.nMotReq = req;
 
-  // PZYL energised while the lock is being released and while it is out
-  // (not in P); park magnet on after the release for parkMagMinMs ..
-  // parkMagMaxMs [C times, I sequence].
-  bool released = out.mode != TCU_PARK || (leavingP && pnMs > 0);
-  out.pzylI = cfg.parkCtrl && released
-                  ? cfg.pzylI + Cal::Interp(pzT, pzOfs, 4, in.temp)
-                  : 0;
-  // The magnet only latches the piston for at most 1 s after a release.
-  // It is never kept on to hold N with the motor (and so the oil pressure)
-  // off: without pressure or magnet the spring puts the lock in, which is
-  // the safe way round.
+  // No PZYL coil on the 330e (see above).
+  out.pzylI = 0;
+
+  // Engage Park: start the magnet pulse on the tick the TCU goes into P
+  // (from N after the N -> P delay, or from the safe state / INIT once P
+  // is selected and the car is stopped).
+  bool inP = out.mode == TCU_PARK && in.selector == SEL_P;
+  if (out.mode == TCU_PARK && prevMode != TCU_PARK)
+    engMs = 0;
+  else if (engMs >= 0 && engMs < 0x7FFFFFF)
+    engMs += TCU_TICK_MS;
+  // The magnet is on for ParkMagMax (at most 1 s) after engaging, and only
+  // while P is still selected: as soon as the driver asks to leave P the
+  // pulse stops, because a release must never energise the magnet.
+  // ParkMagMin (100 ms) is the shortest useful pulse; ParkMagMax is never
+  // set below it in practice, and the output limiter in stm32_tcu.cpp
+  // enforces the hard 1 s cap.
   int32_t magMax = cfg.parkMagMaxMs < PARK_MAG_LIMIT_MS ? cfg.parkMagMaxMs : PARK_MAG_LIMIT_MS;
-  out.parkMagnet = cfg.parkCtrl && relMs >= 0 && relMs < magMax &&
-                   (out.mode != TCU_PARK || relMs < cfg.parkMagMinMs);
+  out.parkMagnet = cfg.parkCtrl && inP && engMs >= 0 && engMs < magMax;
+}
+
+// Bench test pulse of the park magnet (see tcu.h, ParkTestPulse).
+bool ParkTestPulse::Tick(bool req) {
+  // A fresh request (off -> on) always starts a new pulse, whatever an
+  // earlier pulse or the park sequence did.
+  if (req && !lastReq)
+    limit.Tick(false, PARK_MAG_LIMIT_MS, 10); // reset the 1 s count
+  lastReq = req;
+  return limit.Tick(req, PARK_MAG_LIMIT_MS, 10);
 }
 
 // Park lock state for display from the mode and selector.
@@ -462,6 +488,7 @@ void Tcu::Tick10ms(const TcuInputs &in) {
       out.gear = out.target = GEAR_N;
     }
     PosOutput(in);
+    prevMode = out.mode;
     return;
   }
 
@@ -475,6 +502,7 @@ void Tcu::Tick10ms(const TcuInputs &in) {
     out.parkMagnet = false;
     out.parkState = PARK_UNHELD;
     out.safeOutputs = true;
+    prevMode = out.mode;
     return;
   }
   out.safeOutputs = false;
@@ -839,6 +867,7 @@ void Tcu::Tick10ms(const TcuInputs &in) {
   if (r != IL_OK)
     ForceSafe(TF_INTERLOCK);
   PosOutput(in);
+  prevMode = out.mode;
   tqLat.Tick(out.tqDelta, in.m_t, TCU_TICK_MS);
   out.tqLatMs = tqLat.Result();
 }
@@ -891,6 +920,13 @@ void Tcu::PosOutput(const TcuInputs &in) {
     out.posOn = false;
     break;
   }
+  /* 330e bistable park lock (ParkCtrl on): POS is the valve that pushes
+   * the park piston out of Park, so it is on whenever Park is not
+   * selected - in N, while leaving P, and in gear-in, drive and shifts -
+   * and off in P and while P is selected (the N -> P delay, or P held
+   * off while still moving). With ParkCtrl off the rule above stays. */
+  if (cfg.parkCtrl)
+    out.posOn = in.selector != SEL_P;
 }
 
 // Allow an output on for at most maxMs per request (see tcu.h).
