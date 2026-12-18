@@ -856,8 +856,10 @@ Implemented:
   * `ParkHoldTest` pulses PHOLD at standstill in P or N, also while
     `ValveTest` drives POS. It has its own 1 s limit, and switching it
     off and on again starts a new pulse.
-  * `ParkCtrl` is 0 by default (park outputs stay off, POS keeps its
-    gear rule) until the bench confirms the sequence.
+  * **Bench-verified (18 Dec 2026):** engage (`POS = 0`, `PHOLD` pulsed
+    at `800 mA`), release (`POS = 600 mA` above `700 rpm`), and
+    emergency release via the 12 V aux oil pump all worked on the 330e
+    8HP. `ParkCtrl` remains 0 by default until saved in parameters.
 * Park checks from the TIS cross-check (Ian, T.3 / T.4):
   * **Engage** (N -> P): only below `ParkEngKmh` (5 km/h, TIS) and with
     the output shaft below `ParkEngNab` (5 rpm, OEM `N_ABBRTVPSEIN`, the
@@ -974,7 +976,7 @@ parameters to set once the value is known:
 | Chip's own open-load check | `MaxOpenLoad` (name kept from V4) | on (valves only, never PZYL / PHOLD) | bench |
 | PZYL hold current | `PzylCurrent` | 400 mA (Bob / Ian, PROVISIONAL) | bench |
 | Fixed in the code, PROVISIONAL (no parameter) | PZYL pull-in 950 mA for 40 ms; PHOLD 270 mA; park hold above 50 rpm; TLE chopping 1 kHz, open-load threshold 2/8, slew 2.5 V/us; dither table and 125 Hz (Ian's 330e map) | see "Solenoid driver" | Ian, Bob, bench |
-| Speed sensor teeth | `TeethIn`, `TeethOut`, `TeethAux` (no pin) | 30 in / 40 out (Ian's 330e RE); the manuals say 28 input pulses, unconfirmed until benched | Q3, bench |
+| Speed sensor teeth | `TeethIn`, `TeethOut`, `TeethAux` (no pin) | 30 in / 40 out in Q030 (`D_n_TuNoTeeth` / `D_n_AbNoTeeth`), but on the 330e `PA0` is `n6` (Brake A drum) and 3rd-gear bench data + `D_k_n6 = 1.5` points to 15 teeth (confirm in 6th 1:1) | Q3, Q030, bench |
 | Speed timeout / minimum | `SpdTimeout`, `SpdMinRpm` | 100 ms, 30 rpm | Q3 |
 | Speed sensor ADC thresholds | `SpdAdcLo`, `SpdAdcHi` (read `spdInLo/Hi`, `spdOutLo/Hi` to set them) | 1750 / 2300 mV (bench, 17 Dec 2026: OSS swings about 1.5 / 2.8 V) | bench, REV RC filter |
 | Speed sensor direction and noise filter | `SpdPulseMin`, `SpdFwdMin/Max`, `SpdRevMin/Max`, `SpdDirHold` (read `pwIn/pwOut`, `dirIn/dirOut`, `spdInShort/spdOutShort`) | 30 us; 40..87 us forward; 88..180 us reverse; 850 Hz (for the faster 3.3k / 1 nF input RC) | bench, see "Speed sensor direction" |
@@ -1029,6 +1031,31 @@ filter (10k series resistor changed to 3.3k, 1 nF kept). With the original
 `SpdPulseMin` 40, `SpdFwdMin` 44, `SpdFwdMax` 102, `SpdRevMin` 106,
 `SpdRevMax` 180. Check `pwOut` at a steady speed in D and in R and set the
 windows either side of what it shows.
+
+### 330e PA0 ("ISS") speed sensor is `n6`, not turbine speed (18 Dec 2026)
+
+Bench testing and Ian's Q030 EGS dump confirmed that the 330e 8HP speed
+sensor wired to `PA0` (the board's ISS input) is **not** a true turbine /
+input-shaft speed sensor. Q030 names it `n6` (shaft 6, Brake A's drum —
+the shared RS1/RS2 sun gear):
+
+- **Where it reads zero vs spins:** Brake A is locked to the case in
+  **1st, 2nd, 7th, 8th, and Reverse**, so `PA0` reads **0 Hz** in all five
+  of those gears (bench-verified: 0 Hz in 1st and 2nd). It spins in
+  **3rd–6th** where Brake A is open (bench: `131 Hz` at ~800 motor rpm in
+  3rd), and drifts slowly backwards on oil drag in Park/Neutral (bench:
+  ~32 Hz, `120 us` Reverse pulses, at ~800 motor rpm).
+- **Use CAN motor speed for `n_t` (`NtSource = CanMotorRpm`):** Do not use
+  `PA0` as turbine/input speed on the 330e. Q030 itself computes a virtual
+  turbine speed (`SWI_n_TuVirtOptCalcAlg = 0`), using **EM speed over CAN**
+  during shifts when K0 is closed and `n_ab * gear_ratio` when locked in
+  gear outside shifts.
+- **Tooth count still to confirm in 6th gear:** Q030's kinematic factor
+  `D_k_n6` is `1.5` (`n6 = 0.667 * n_t`), which makes the 3rd-gear bench
+  reading (`131 Hz` at ~800 rpm) fit **15 teeth** (`524 rpm = 0.655x`
+  input) rather than 30 teeth (`262 rpm = 0.328x`). A spin in **6th gear**
+  (1:1 direct, both brakes open) at 800 rpm will settle it: **200 Hz = 15
+  teeth**, **400 Hz = 30 teeth**.
 
 ### Setup parameters (web interface dropdowns)
 
