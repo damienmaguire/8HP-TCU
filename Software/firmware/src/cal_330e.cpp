@@ -4293,6 +4293,24 @@ const DownShiftCal calDown[CAL_NUM_PAIRS] = {
 }
 };
 
+// Q030 shift-end transition hold over oil temp [C] (KL_TVCGSAENDHS/RS_A..E, ms vs degC)
+static const int16_t clA_tvcgsaend_x[] = {-20, 20, 60};
+static const int16_t clB_tvcgsaend_x[] = {-20, 20, 80};
+static const int32_t clA_tvcgsaendhs_y[] = {200, 10, 10};
+static const int32_t clB_tvcgsaendhs_y[] = {200, 100, 100};
+static const int32_t clA_tvcgsaendrs_y[] = {200, 100, 100};
+static const int32_t clC_tvcgsaendrs_y[] = {200, 120, 120};
+static const int32_t clD_tvcgsaendrs_y[] = {200, 70, 70};
+
+// Q030 per-gear hotmode torque ceiling [C] (KL_MHOTMODEMAX_R, 1..8, degC -> Nm)
+static const int16_t hm_temp_std_x[] = {130, 135, 137, 140};
+static const int16_t hm_temp_567_x[] = {127, 128, 129, 130};
+static const int32_t hm_r1_y[] = {400, 400, 400, 400};
+static const int32_t hm_2_y[] = {400, 400, 400, 350};
+static const int32_t hm_3_y[] = {400, 350, 300, 275};
+static const int32_t hm_48_y[] = {400, 350, 275, 250};
+static const int32_t hm_567_y[] = {350, 320, 270, 200};
+
 const ClutchFillCal calClutch[5] = {
 {
    {8, 4, clA_psfcgmt_x, clA_psfcgmt_y, clA_psfcgmt_z}, // psfcgmt
@@ -4302,6 +4320,8 @@ const ClutchFillCal calClutch[5] = {
    {4, 4, clA_tosfhs_x, clA_tosfhs_y, clA_tosfhs_z}, // tosfhs
    {4, 4, clA_tosfrs_x, clA_tosfrs_y, clA_tosfrs_z}, // tosfrs
    {10, 8, clA_tentleer_x, clA_tentleer_y, clA_tentleer_z}, // tentleer
+   {3, clA_tvcgsaend_x, clA_tvcgsaendhs_y}, // tvcgsaendhs
+   {3, clA_tvcgsaend_x, clA_tvcgsaendrs_y}, // tvcgsaendrs
 },
 {
    {8, 4, clA_psfcgmt_x, clA_psfcgmt_y, clB_psfcgmt_z}, // psfcgmt
@@ -4311,6 +4331,8 @@ const ClutchFillCal calClutch[5] = {
    {4, 4, clA_tosfhs_x, clB_tosfhs_y, clB_tosfhs_z}, // tosfhs
    {4, 4, clB_tosfrs_x, clB_tosfrs_y, clB_tosfrs_z}, // tosfrs
    {10, 8, clB_tentleer_x, clA_tentleer_y, clB_tentleer_z}, // tentleer
+   {3, clB_tvcgsaend_x, clB_tvcgsaendhs_y}, // tvcgsaendhs
+   {3, clB_tvcgsaend_x, clA_tvcgsaendrs_y}, // tvcgsaendrs
 },
 {
    {8, 4, clC_psfcgmt_x, clA_psfcgmt_y, clC_psfcgmt_z}, // psfcgmt
@@ -4320,6 +4342,8 @@ const ClutchFillCal calClutch[5] = {
    {4, 4, clC_tosfhs_x, clB_tosfhs_y, clC_tosfhs_z}, // tosfhs
    {4, 4, clC_tosfrs_x, clC_tosfrs_y, clC_tosfrs_z}, // tosfrs
    {10, 8, clC_tentleer_x, clA_tentleer_y, clC_tentleer_z}, // tentleer
+   {3, clB_tvcgsaend_x, clA_tvcgsaendhs_y}, // tvcgsaendhs
+   {3, clB_tvcgsaend_x, clC_tvcgsaendrs_y}, // tvcgsaendrs
 },
 {
    {8, 4, clA_psfcgmt_x, clA_psfcgmt_y, clD_psfcgmt_z}, // psfcgmt
@@ -4329,6 +4353,8 @@ const ClutchFillCal calClutch[5] = {
    {4, 4, up23_tramtnt_y, clB_tosfhs_y, clD_tosfhs_z}, // tosfhs
    {4, 4, clD_tosfrs_x, clD_tosfrs_y, clB_tosfhs_z}, // tosfrs
    {10, 8, clD_tentleer_x, clD_tentleer_y, clD_tentleer_z}, // tentleer
+   {3, clA_tvcgsaend_x, clA_tvcgsaendhs_y}, // tvcgsaendhs
+   {3, clA_tvcgsaend_x, clD_tvcgsaendrs_y}, // tvcgsaendrs
 },
 {
    {8, 4, clA_psfcgmt_x, clA_psfcgmt_y, clD_psfcgmt_z}, // psfcgmt
@@ -4338,6 +4364,8 @@ const ClutchFillCal calClutch[5] = {
    {4, 4, clE_tosfhs_x, clE_tosfhs_y, clE_tosfhs_z}, // tosfhs
    {4, 4, clE_tosfrs_x, clE_tosfrs_y, clE_tosfrs_z}, // tosfrs
    {10, 8, clE_tentleer_x, clE_tentleer_y, clE_tentleer_z}, // tentleer
+   {3, clB_tvcgsaend_x, clA_tvcgsaendhs_y}, // tvcgsaendhs
+   {3, clB_tvcgsaend_x, clA_tvcgsaendrs_y}, // tvcgsaendrs
 }
 };
 
@@ -4487,6 +4515,23 @@ const GlobalCal calGlobal = {
    {12, 5, g_kieds_rising_x, g_kieds_rising_y, g_kieds_falling_z}, // kieds_falling KF_KIEDSCGFAACE
    {3, 3, psys_1_y, g_psysn_y, g_psysn_z}, // psysn KF_PSYSN
    {5, g_tvpsein_x, g_tvpsein_y}, // tvpsein KL_TVPSEIN
+   130, // c_toil_hot1 D_c_TOilCCHot1_Th @0x218293
+   133, // cgt_hotmode CGT_HOTMODE @0x26e4cd
+   137, // cgt_hmme CGT_HMME @0x26e4cf
+   5, // m_hotmode_dec M_HOTMODEMAXDEC @0x26d49e
+   5, // m_hotmode_inc M_HOTMODEMAXINC @0x26d49c
+};
+
+const CalCurve calHotmodeMax[9] = {
+   {4, hm_temp_std_x, hm_r1_y}, // KL_MHOTMODEMAX_R @0x21e754
+   {4, hm_temp_std_x, hm_r1_y}, // KL_MHOTMODEMAX_1 @0x21e768
+   {4, hm_temp_std_x, hm_2_y}, // KL_MHOTMODEMAX_2 @0x21e77c
+   {4, hm_temp_std_x, hm_3_y}, // KL_MHOTMODEMAX_3 @0x21e790
+   {4, hm_temp_std_x, hm_48_y}, // KL_MHOTMODEMAX_4 @0x21e7a4
+   {4, hm_temp_567_x, hm_567_y}, // KL_MHOTMODEMAX_5 @0x21e7b8
+   {4, hm_temp_567_x, hm_567_y}, // KL_MHOTMODEMAX_6 @0x21e7cc
+   {4, hm_temp_567_x, hm_567_y}, // KL_MHOTMODEMAX_7 @0x21e7e0
+   {4, hm_temp_std_x, hm_48_y}, // KL_MHOTMODEMAX_8 @0x21e7f4
 };
 
 const UpShiftCal calUpSport[CAL_NUM_PAIRS] = {
@@ -5127,6 +5172,8 @@ const ClutchFillCal calClutchSport[5] = {
    {4, 4, clA_tosfhs_x, clsA_tosfhs_y, clsA_tosfhs_z}, // tosfhs
    {4, 4, clA_tosfhs_x, clB_tosfhs_y, clsA_tosfrs_z}, // tosfrs
    {10, 8, clA_tentleer_x, clA_tentleer_y, clA_tentleer_z}, // tentleer
+   {3, clA_tvcgsaend_x, clA_tvcgsaendhs_y}, // tvcgsaendhs
+   {3, clA_tvcgsaend_x, clA_tvcgsaendrs_y}, // tvcgsaendrs
 },
 {
    {8, 4, clA_psfcgmt_x, clA_psfcgmt_y, clB_psfcgmt_z}, // psfcgmt
@@ -5136,6 +5183,8 @@ const ClutchFillCal calClutchSport[5] = {
    {4, 4, clA_tosfhs_x, clB_tosfhs_y, clB_tosfhs_z}, // tosfhs
    {4, 4, clsB_tosfrs_x, clsB_tosfrs_y, clsB_tosfrs_z}, // tosfrs
    {10, 8, clB_tentleer_x, clA_tentleer_y, clB_tentleer_z}, // tentleer
+   {3, clB_tvcgsaend_x, clB_tvcgsaendhs_y}, // tvcgsaendhs
+   {3, clB_tvcgsaend_x, clA_tvcgsaendrs_y}, // tvcgsaendrs
 },
 {
    {8, 4, clC_psfcgmt_x, clA_psfcgmt_y, clC_psfcgmt_z}, // psfcgmt
@@ -5145,6 +5194,8 @@ const ClutchFillCal calClutchSport[5] = {
    {4, 4, clA_tosfhs_x, clB_tosfhs_y, clsC_tosfhs_z}, // tosfhs
    {4, 4, clsC_tosfrs_x, clsC_tosfrs_y, clsC_tosfrs_z}, // tosfrs
    {10, 8, clC_tentleer_x, clA_tentleer_y, clC_tentleer_z}, // tentleer
+   {3, clB_tvcgsaend_x, clA_tvcgsaendhs_y}, // tvcgsaendhs
+   {3, clB_tvcgsaend_x, clC_tvcgsaendrs_y}, // tvcgsaendrs
 },
 {
    {8, 4, clA_psfcgmt_x, clA_psfcgmt_y, clD_psfcgmt_z}, // psfcgmt
@@ -5154,6 +5205,8 @@ const ClutchFillCal calClutchSport[5] = {
    {4, 4, clA_tosfhs_x, clB_tosfhs_y, clsD_tosfhs_z}, // tosfhs
    {4, 4, clD_tosfrs_x, clD_tosfrs_y, clB_tosfhs_z}, // tosfrs
    {10, 8, clD_tentleer_x, clD_tentleer_y, clD_tentleer_z}, // tentleer
+   {3, clA_tvcgsaend_x, clA_tvcgsaendhs_y}, // tvcgsaendhs
+   {3, clA_tvcgsaend_x, clD_tvcgsaendrs_y}, // tvcgsaendrs
 },
 {
    {8, 4, clA_psfcgmt_x, clA_psfcgmt_y, clD_psfcgmt_z}, // psfcgmt
@@ -5163,6 +5216,8 @@ const ClutchFillCal calClutchSport[5] = {
    {4, 4, clA_tosfhs_x, clB_tosfhs_y, clsE_tosfhs_z}, // tosfhs
    {4, 4, clsE_tosfrs_x, clsE_tosfrs_y, clsE_tosfrs_z}, // tosfrs
    {10, 8, clE_tentleer_x, clE_tentleer_y, clE_tentleer_z}, // tentleer
+   {3, clB_tvcgsaend_x, clA_tvcgsaendhs_y}, // tvcgsaendhs
+   {3, clB_tvcgsaend_x, clA_tvcgsaendrs_y}, // tvcgsaendrs
 }
 };
 

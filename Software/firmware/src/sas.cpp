@@ -65,6 +65,17 @@ static int32_t TScale(const SasConfig &c, int32_t ms) {
   return (int32_t)(((int64_t)ms * c.timePct) / 100);
 }
 
+/* Scale the OEM quick-fill pulse when a clutch has only partially drained
+ * (SasConfig::fastFillPct). 0 or >= 100 keeps the full OEM pulse; < 0
+ * skips quick-fill completely so a still-full clutch is not double-filled. */
+static int32_t QuickFillMs(const SasConfig &c, int32_t baseMs) {
+  if (c.fastFillPct < 0 || baseMs <= 0)
+    return 0;
+  if (c.fastFillPct == 0 || c.fastFillPct >= 100)
+    return baseMs;
+  return (int32_t)(((int64_t)baseMs * c.fastFillPct) / 100);
+}
+
 // Idle until a shift is started.
 SasShift::SasShift()
     : cfg(), out(), active(false), up(false), from(0), to(0), offCl(0),
@@ -73,7 +84,7 @@ SasShift::SasShift()
       pKabBase(0), glsAcc(0), glsTarget(0), glsDir(0), tGls(0), glsOn(false),
       glsOnKab(false), glsWaitDone(false), glsPhase(false), glsRa1(false),
       coast(false), syncPhase(0), tSfEnd(0), mtHyd(0), tInertia(-1),
-      transfer(false), tqs() {}
+      tEndHold(-1), transfer(false), tqs() {}
 
 // Start a one-clutch-swap shift with its calibration set.
 bool SasShift::Start(int f, int t, int offClutch, int onClutch,
@@ -117,6 +128,7 @@ bool SasShift::Start(int f, int t, int offClutch, int onClutch,
   mtHyd = in.m_t;
   out.mtHyd = mtHyd;
   tInertia = -1;
+  tEndHold = -1;
   transfer = false;
 
   if (up) {
@@ -335,11 +347,19 @@ void SasShift::TickUpKzu(const SasInputs &in) {
       EnterKzu(KZU_QUICK_FILL);
     }
     break;
-  case KZU_QUICK_FILL:
-    p = Cal::Map(cl.psfcgmt, in.temp, in.m_t);
-    if (tKzu >= Cal::Curve(cl.tsfcg, in.temp) + Cal::Map(cl.tosfhs, in.n_t, in.m_t))
+  case KZU_QUICK_FILL: {
+    int32_t qfMs = QuickFillMs(cfg, Cal::Curve(cl.tsfcg, in.temp) +
+                                        Cal::Map(cl.tosfhs, in.n_t, in.m_t));
+    if (qfMs <= 0) {
+      p = Cal::Curve(cl.pfcg, in.temp) + FillOfs();
       EnterKzu(KZU_FILL_EQ_UP);
+    } else {
+      p = Cal::Map(cl.psfcgmt, in.temp, in.m_t);
+      if (tKzu >= qfMs)
+        EnterKzu(KZU_FILL_EQ_UP);
+    }
     break;
+  }
   case KZU_FILL_EQ_UP:
     // Fill-equalise pressure: the clutch's kiss pressure KL_PFCG plus the
     // offsets KF_POFMTN (speed / torque) and KF_POFMTCG (cold oil: 0.6 bar
@@ -618,11 +638,19 @@ void SasShift::TickDownKzu(const SasInputs &in) {
     if (tShift >= d.t_vkzu)
       EnterKzu(KZU_QUICK_FILL);
     break;
-  case KZU_QUICK_FILL:
-    p = Cal::Map(cl.psfcgmt, in.temp, in.m_t);
-    if (tKzu >= Cal::Curve(cl.tsfcg, in.temp) + Cal::Map(cl.tosfrs, in.n_t, in.m_t))
+  case KZU_QUICK_FILL: {
+    int32_t qfMs = QuickFillMs(cfg, Cal::Curve(cl.tsfcg, in.temp) +
+                                        Cal::Map(cl.tosfrs, in.n_t, in.m_t));
+    if (qfMs <= 0) {
+      p = Cal::Curve(cl.pfcg, in.temp) + FillOfs();
       EnterKzu(KZU_FILL_EQ_DOWN);
+    } else {
+      p = Cal::Map(cl.psfcgmt, in.temp, in.m_t);
+      if (tKzu >= qfMs)
+        EnterKzu(KZU_FILL_EQ_DOWN);
+    }
     break;
+  }
   case KZU_FILL_EQ_DOWN:
     p = Cal::Curve(cl.pfcg, in.temp) + FillOfs();
     if (tKzu >= d.t_f) {
@@ -748,11 +776,25 @@ void SasShift::Tick(const SasInputs &inLive) {
   out.shiftMs = tShift;
 
   if (out.zKzu == KZU_IDLE && (out.zKab == KAB_END || out.zKab == KAB_IDLE)) {
-    out.done = true;
+    /* OEM shift-end transition hold (KL_TVCGSAENDHS_A..E on upshifts,
+     * KL_TVCGSAENDRS_A..E on downshifts): keep the shift state machine
+     * active briefly while cold oil finishes settling after lock-up
+     * (up to 200 ms at -20 degC vs 10-120 ms warm). Skipped on timeout
+     * aborts so the shift exits immediately. */
+    const ClutchFillCal &clOn = Cal::Clutch()[onCl];
+    int32_t holdMs = up ? Cal::Curve(clOn.tvcgsaendhs, in.temp)
+                        : Cal::Curve(clOn.tvcgsaendrs, in.temp);
     out.inertia = false;
     out.fastFill = false;
-    // tqDelta keeps its last value: the caller ramps it out (TqRamp).
-    active = false;
+    if (tEndHold < 0)
+      tEndHold = 0;
+    else
+      tEndHold += SAS_TICK_MS;
+    if (out.timedOut || tEndHold >= holdMs) {
+      out.done = true;
+      // tqDelta keeps its last value: the caller ramps it out (TqRamp).
+      active = false;
+    }
   }
 
   tShift += SAS_TICK_MS;

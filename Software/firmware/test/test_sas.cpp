@@ -198,7 +198,8 @@ static bool Seq(const std::vector<int> &got, std::initializer_list<int> want);
  * re-record them (DumpSasRuns prints them). */
 static void TestGoldenTraces() {
   static const int upMs[7] = {1910, 1750, 1390, 1360, 1240, 1090, 1060};
-  static const int dnMs[7] = {1200, 980, 540, 480, 490, 420, 560};
+  // Includes OEM KL_TVCGSAENDRS warm shift-end hold (70-120 ms per clutch).
+  static const int dnMs[7] = {1320, 1080, 660, 580, 590, 520, 680};
   for (int g = 1; g < 8; g++) {
     ShiftRun u = Run(g, g + 1, 150, true);
     CHECK(u.done && !u.timedOut);
@@ -634,7 +635,220 @@ static void TestFillOffset() {
   }
 }
 
+
+/* Q030 oil-temperature shift calibration levers (19 Dec 2026):
+ *  1. KF_POFMTCG12..78: per-shift cold/hot fill-pressure offset
+ *  2. KF_POKZUMTCG12..78: per-shift oncoming shift-pressure offset (torque x temp)
+ *  3. SasConfig::fastFillPct: partial-drain quick-fill pulse scaling / skip
+ *  5a. KL_TVCGMEA12..34: cold torque-cut delay below 10 degC
+ *  5b. KL_TVCGSAENDHS/RS_A..E: cold shift-end transition hold */
+static void TestQ030TempCurves() {
+  Cal::Select(CALVAR_330E);
+  Cal::SelectMode(DM_NORMAL_OEM);
+
+  // --- 1. KF_POFMTCG12..78 verified Q030 table points & live fill pressure ---
+  CHECK_EQ(Cal::Map(calUp[0].pofmtcg, 50, -30), 625);  // 1->2 cold -30 C
+  CHECK_EQ(Cal::Map(calUp[0].pofmtcg, 50, 0), 150);    // 1->2 cold 0 C
+  CHECK_EQ(Cal::Map(calUp[0].pofmtcg, 50, 75), 0);     // 1->2 warm
+  CHECK_EQ(Cal::Map(calUp[0].pofmtcg, 50, 110), 30);   // 1->2 hot leakage boost
+  CHECK_EQ(Cal::Map(calUp[3].pofmtcg, 50, -30), 2650); // 4->5 cold -30 C
+  CHECK_EQ(Cal::Map(calUp[3].pofmtcg, 50, 0), 700);    // 4->5 cold 0 C
+  CHECK_EQ(Cal::Map(calUp[3].pofmtcg, 50, 110), 150);  // 4->5 hot 110 C
+  // Boundary clamping beyond table ends
+  CHECK_EQ(Cal::Map(calUp[3].pofmtcg, 50, -50), 2650);
+  CHECK_EQ(Cal::Map(calUp[3].pofmtcg, 50, 150), 150);
+
+  // Live 4->5 fill-equalise pressure: cold (0 C) > hot (110 C) > warm (70 C)
+  {
+    int off, on;
+    Gears::SingleSwap(4, 5, off, on);
+    auto fillEqAt = [&](int32_t temp) {
+      SasShift s;
+      SasConfig c = Cfg();
+      c.fastFillPct = -1; // enter KZU_FILL_EQ_UP immediately
+      SasInputs in = {};
+      in.m_t = 100;
+      in.n_t = Gears::SyncSpeed(4, 1000);
+      in.n_mot = in.n_t;
+      in.temp = temp;
+      in.ndSyn = in.n_t - Gears::SyncSpeed(5, 1000);
+      in.tSyn = SAS_TSYN_NONE;
+      CHECK(s.Start(4, 5, off, on, c, in));
+      for (int i = 0; i < 10; i++) {
+        s.Tick(in);
+        if (s.Out().zKzu == KZU_FILL_EQ_UP && i >= 2)
+          return s.Out().pKzu;
+      }
+      return -1;
+    };
+    int32_t pCold = fillEqAt(0);
+    int32_t pWarm = fillEqAt(70);
+    int32_t pHot = fillEqAt(110);
+    CHECK(pCold > pWarm + 600); // +700 mbar cold fill offset at 0 C
+    CHECK(pHot > pWarm + 100);  // +150 mbar hot-oil leakage boost at 110 C
+  }
+
+  // --- 2. KF_POKZUMTCG12..78: cold low-tq boost, cold high-tq reduction, hot boost ---
+  CHECK_EQ(Cal::Map(calUp[0].pokzumtcg, 0, -20), 533);    // 1->2 cold low torque boost
+  CHECK_EQ(Cal::Map(calUp[0].pokzumtcg, 550, -20), -759); // 1->2 cold high torque trim
+  CHECK_EQ(Cal::Map(calUp[0].pokzumtcg, 150, 110), 263);  // 1->2 hot leakage boost
+  CHECK_EQ(Cal::Map(calUp[1].pokzumtcg, 0, -20), 1000);   // 2->3 cold low torque boost
+  CHECK_EQ(Cal::Map(calUp[1].pokzumtcg, 550, -20), -475); // 2->3 cold high torque trim
+
+  // Verify KZU_RAMP1 target pressure uses KF_POKZUMTCG in a live 1->2 shift
+  {
+    int off, on;
+    Gears::SingleSwap(1, 2, off, on);
+    auto ramp1EndP = [&](int32_t mt, int32_t temp) {
+      SasShift s;
+      SasConfig c = Cfg();
+      SasInputs in = {};
+      in.m_t = mt;
+      in.n_t = Gears::SyncSpeed(1, 600);
+      in.n_mot = in.n_t;
+      in.temp = temp;
+      in.ndSyn = in.n_t - Gears::SyncSpeed(2, 600);
+      in.tSyn = SAS_TSYN_NONE;
+      CHECK(s.Start(1, 2, off, on, c, in));
+      int32_t pLast = 0;
+      for (int i = 0; i < 150; i++) {
+        s.Tick(in);
+        if (s.Out().zKzu == KZU_RAMP1)
+          pLast = s.Out().pKzu;
+        else if (s.Out().zKzu == KZU_RAMP2)
+          return pLast;
+      }
+      return -1;
+    };
+    int32_t pColdLo = ramp1EndP(0, -20);
+    int32_t pWarmLo = ramp1EndP(0, 70);
+    int32_t pColdHi = ramp1EndP(550, -20);
+    int32_t pWarmHi = ramp1EndP(550, 70);
+    CHECK(pColdLo > pWarmLo + 400); // cold low-torque boost
+    CHECK(pColdHi < pWarmHi - 400); // cold high-torque harshness trim
+  }
+
+  // --- 3. Partial-drain fast-fill scaling (SasConfig::fastFillPct) ---
+  {
+    int off, on;
+    Gears::SingleSwap(1, 2, off, on);
+    auto countQfTicks = [&](int32_t pct) {
+      SasShift s;
+      SasConfig c = Cfg();
+      c.fastFillPct = pct;
+      SasInputs in = {};
+      in.m_t = 100;
+      in.n_t = Gears::SyncSpeed(1, 600);
+      in.n_mot = in.n_t;
+      in.temp = 0; // cold oil: long quick-fill pulse (~220 ms on clutch E)
+      in.ndSyn = in.n_t - Gears::SyncSpeed(2, 600);
+      in.tSyn = SAS_TSYN_NONE;
+      CHECK(s.Start(1, 2, off, on, c, in));
+      int qfTicks = 0;
+      for (int i = 0; i < 50; i++) {
+        s.Tick(in);
+        if (s.Out().zKzu == KZU_QUICK_FILL)
+          qfTicks++;
+        else
+          break;
+      }
+      return qfTicks;
+    };
+    int fullTicks = countQfTicks(100);
+    int halfTicks = countQfTicks(50);
+    int skipTicks = countQfTicks(-1);
+    CHECK(fullTicks >= 20);                 // >= 200 ms at 0 C
+    CHECK(halfTicks >= fullTicks / 2 - 2 && halfTicks <= fullTicks / 2 + 2);
+    CHECK_EQ(skipTicks, 0);                 // skipped straight to fill-equalise
+  }
+
+  // --- 5a. KL_TVCGMEA12..34 cold torque-cut delay ---
+  CHECK_EQ(Cal::Curve(calUp[0].tvcgmea, -20), 150);
+  CHECK_EQ(Cal::Curve(calUp[0].tvcgmea, 0), 75);
+  CHECK_EQ(Cal::Curve(calUp[0].tvcgmea, 10), 0);
+  CHECK_EQ(Cal::Curve(calUp[1].tvcgmea, -30), 50);
+  CHECK_EQ(Cal::Curve(calUp[1].tvcgmea, 0), 10);
+  CHECK_EQ(Cal::Curve(calUp[1].tvcgmea, 20), 0);
+  {
+    TqShape cold, warm;
+    TqShapeConfig tc = {100, 0};
+    cold.StartUp(calUp[0], 100, 200, 2000, -20, false, tc);
+    warm.StartUp(calUp[0], 100, 200, 2000, 40, false, tc);
+    int firstCold = -1, firstWarm = -1;
+    for (int ms = 0; ms < 600; ms += 10) {
+      TqShapeTick tt = {ms, SAS_TSYN_NONE, 2000, false, false, false};
+      if (cold.Tick(tt) != 0 && firstCold < 0)
+        firstCold = ms;
+      if (warm.Tick(tt) != 0 && firstWarm < 0)
+        firstWarm = ms;
+    }
+    CHECK(firstCold > 0 && firstWarm > 0);
+    CHECK_EQ(firstCold - firstWarm, 150); // exact KL_TVCGMEA12 delay at -20 C
+  }
+
+  // --- 5b. KL_TVCGSAENDHS/RS_A..E cold shift-end hold ---
+  for (int c = 0; c < 5; c++) {
+    CHECK_EQ(Cal::Curve(calClutch[c].tvcgsaendhs, -20), 200);
+    CHECK_EQ(Cal::Curve(calClutch[c].tvcgsaendrs, -20), 200);
+  }
+  CHECK_EQ(Cal::Curve(calClutch[CL_A].tvcgsaendhs, 40), 10);
+  CHECK_EQ(Cal::Curve(calClutch[CL_B].tvcgsaendhs, 40), 100);
+  CHECK_EQ(Cal::Curve(calClutch[CL_C].tvcgsaendrs, 40), 120);
+  CHECK_EQ(Cal::Curve(calClutch[CL_D].tvcgsaendrs, 40), 70);
+  // Measure ticks spent in zKzu == KZU_IDLE before out.done on cold (-20 C) vs warm (40 C)
+  {
+    auto idleHoldMs = [](int from, int to, int32_t temp) {
+      int off, on;
+      Gears::SingleSwap(from, to, off, on);
+      SasShift s;
+      SasConfig c = Cfg();
+      SasInputs in = {};
+      in.m_t = 150;
+      int32_t nFrom = Gears::SyncSpeed(from, 500);
+      int32_t nTo = Gears::SyncSpeed(to, 500);
+      in.n_t = nFrom;
+      in.n_mot = nFrom;
+      in.temp = temp;
+      in.ndSyn = nFrom - nTo;
+      in.tSyn = SAS_TSYN_NONE;
+      CHECK(s.Start(from, to, off, on, c, in));
+      int holdTicks = 0;
+      bool moving = false;
+      for (int i = 0; i < 1000 && !s.Out().done; i++) {
+        if (s.Out().inertia)
+          moving = true;
+        if (moving) {
+          int32_t step = nTo > in.n_t ? 30 : -30;
+          in.n_t += step;
+          if ((step > 0 && in.n_t > nTo) || (step < 0 && in.n_t < nTo))
+            in.n_t = nTo;
+          in.n_mot = in.n_t;
+          in.ndSyn = in.n_t - nTo;
+          int32_t rem = in.n_t > nTo ? in.n_t - nTo : nTo - in.n_t;
+          in.tSyn = rem == 0 ? 0 : (rem * 10) / 30;
+        }
+        s.Tick(in);
+        if (s.Out().zKzu == KZU_IDLE && !s.Out().done)
+          holdTicks++;
+      }
+      CHECK(s.Out().done && !s.Out().timedOut);
+      return holdTicks * 10;
+    };
+    int32_t upCold = idleHoldMs(1, 2, -20); // Clutch E: 200 ms cold vs 10 ms warm
+    int32_t upWarm = idleHoldMs(1, 2, 40);
+    CHECK_EQ(upCold, 200);
+    CHECK_EQ(upWarm, 10);
+    int32_t dnCold = idleHoldMs(2, 1, -20); // Clutch C: 200 ms cold vs 120 ms warm
+    int32_t dnWarm = idleHoldMs(2, 1, 40);
+    CHECK_EQ(dnCold, 200);
+    CHECK_EQ(dnWarm, 120);
+  }
+
+  Cal::SelectMode(DM_NORMAL);
+}
+
 void TestSas() {
+  TestQ030TempCurves();
   TestFillOffset();
   TestGlsScaling();
   TestGlsOwner();

@@ -204,7 +204,9 @@ CLUTCH_FIELDS = [
     ("pfhyscg", "KL_PFHYSCG_", "C"),
     ("tosfhs", "KF_TOSFHS_", "M"),
     ("tosfrs", "KF_TOSFRS_", "M"),
-    ("tentleer", "KF_TENTLEER_", "M"),  # drain time (x temp, y speed rpm [H which shaft])
+    ("tentleer", "KF_TENTLEER_", "M"),  # drain time (x temp, y speed rpm)
+    ("tvcgsaendhs", "KL_TVCGSAENDHS_", "C"),  # shift-end hold upshift (x temp, ms)
+    ("tvcgsaendrs", "KL_TVCGSAENDRS_", "C"),  # shift-end hold downshift (x temp, ms)
 ]
 
 # EV set (Damien, 13 Dec 2026): Normal hydraulics, but these labels come
@@ -248,6 +250,11 @@ GLOBAL_VALUES = [
     ("t_fngtgls", "T_FNGTGLS"),
     ("i_edsposv", "I_EDSPOSV"),
     ("i_edspsv", "I_EDSPSV"),
+    ("c_toil_hot1", "D_c_TOilCCHot1_Th"),
+    ("cgt_hotmode", "CGT_HOTMODE"),
+    ("cgt_hmme", "CGT_HMME"),
+    ("m_hotmode_dec", "M_HOTMODEMAXDEC"),
+    ("m_hotmode_inc", "M_HOTMODEMAXINC"),
 ]
 GLOBAL_TABLES = [
     ("kieds_rising", "KF_KIEDSCGSTACE", "M"),

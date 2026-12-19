@@ -137,6 +137,9 @@ const ClutchFillCal *Clutch() {
   return t ? t : active->clutch;
 }
 
+// Per-gear hotmode torque ceiling curves (R, 1..8; Q030 [C]).
+const CalCurve *HotmodeMax() { return calHotmodeMax; }
+
 // Find a reference table of a size row by its A2L name.
 const CalRef *Ref(const CalSizeInfo &s, const char *name) {
   for (int i = 0; i < s.nRef; i++)

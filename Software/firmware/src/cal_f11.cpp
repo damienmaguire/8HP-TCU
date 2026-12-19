@@ -3521,6 +3521,11 @@ const GlobalCal calF11Global = {
    {12, 5, g_kieds_rising_x, g_kieds_rising_y, f11g_kieds_falling_z}, // kieds_falling KF_KIEDSCGFAACE (F11 [C structure, I name])
    {3, 3, psys_1_y, f11g_psysn_y, f11g_psysn_z}, // psysn KF_PSYSN (F11 [C structure, I name])
    {5, g_tvpsein_x, g_tvpsein_y}, // tvpsein KL_TVPSEIN (F11 port [C])
+   130, // c_toil_hot1 D_c_TOilCCHot1_Th @0x218293 (330e Q030 FALLBACK)
+   133, // cgt_hotmode CGT_HOTMODE @0x26e4cd (330e Q030 FALLBACK)
+   137, // cgt_hmme CGT_HMME @0x26e4cf (330e Q030 FALLBACK)
+   5, // m_hotmode_dec M_HOTMODEMAXDEC @0x26d49e (330e Q030 FALLBACK)
+   5, // m_hotmode_inc M_HOTMODEMAXINC @0x26d49c (330e Q030 FALLBACK)
 };
 
 // KL_TMAXPSYS: raw axis / values (unit not known), not used.

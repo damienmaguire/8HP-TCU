@@ -233,6 +233,7 @@ struct TcuInputs
    int32_t pedal;     // accelerator pedal, % (TCC schedule)
    bool tccFault;     // lock-up slip fault: keep the TCC open
    bool brake;        // footbrake pressed (VCU CAN or BrakeIn parameter)
+   bool tempFault;    // ATF temp sensor open/short/invalid: disable hotmode
 };
 
 struct TcuOutputs
@@ -287,6 +288,17 @@ struct TcuOutputs
    int32_t flareRpm;    // input-speed overshoot of the last shift, rpm
    int32_t mtHyd;       // torque latched for the maps of the last shift, Nm
    int32_t tqLatMs;     // measured torque request -> motor response delay, ms
+   uint8_t hotMode;     // HotModeState (Q030 ATF over-temp protection)
+   int32_t hotTqCap;    // active hotmode torque ceiling, Nm (0 = uncapped)
+};
+
+/// Q030 ATF over-temperature hotmode state (D_c_TOilCCHot1_Th / CGT_HOTMODE / CGT_HMME).
+enum HotModeState
+{
+   HOTMODE_OFF = 0,        // normal ATF temperature
+   HOTMODE_WARN = 1,       // >= 130 degC (or >= 127 degC in gears 5..7)
+   HOTMODE_ACTIVE = 2,     // >= 133 degC (CGT_HOTMODE)
+   HOTMODE_TORQUE_CUT = 3, // >= 137 degC (CGT_HMME)
 };
 
 /// How the last shift ended (spot value shiftRes).
@@ -405,6 +417,7 @@ private:
    void EndShiftAbortBack(const TcuInputs &in);
    void PosOutput(const TcuInputs &in);
    int32_t DrainMs(int clutch, const TcuInputs &in) const;
+   void UpdateHotmode(const TcuInputs &in);
    SasInputs MakeSasInputs(const TcuInputs &in);
    bool GearPlausible(const TcuInputs &in, int gear) const;
    int GearInGear(const TcuInputs &in, int wantDir) const;
@@ -440,6 +453,8 @@ private:
    TqLatency tqLat;    // measures the torque request -> response delay
    int heldTarget;     // a tip that had to wait for a clutch to drain
    int32_t heldLeft;   // how much longer that tip is kept, ms
+   uint8_t hotMode;    // HotModeState with hysteresis
+   int32_t hotTqCap;   // ramped hotmode torque ceiling, Nm (0 = uncapped)
 };
 
 /* A manual tip that arrives while the clutch it needs is still draining

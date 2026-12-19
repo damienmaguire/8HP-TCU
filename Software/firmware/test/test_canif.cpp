@@ -79,6 +79,13 @@ void TestCanIf() {
   in.noRedVal = 0;
   CanIf::Tx(ECU_NONE_VCU, in, out);
   CHECK_EQ(out[0].data[4] | out[0].data[5], 0);
+  // Hotmode flag on 0x301 byte 7 bit 6 + negative torque cap on bytes 4-5
+  CHECK_EQ(out[0].data[7] & 64, 0);
+  o.hotMode = HOTMODE_ACTIVE;
+  o.tqDelta = -120;
+  CanIf::Tx(ECU_NONE_VCU, in, out);
+  CHECK_EQ(out[0].data[7] & 64, 64);
+  CHECK_EQ((int16_t)(out[0].data[4] | (out[0].data[5] << 8)), -120);
 
   uint8_t d[8];
   // BMW E2E CRC-8 over Data ID + B1..B7 equals the "CRC0(B1..B7) XOR 0x65"

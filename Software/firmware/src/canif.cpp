@@ -64,7 +64,7 @@ static int VcuTx(const CanTxIn &in, CanFrame out[CANIF_MAX_TX]) {
    *  byte 6  ATF temperature + 40 degC
    *  byte 7  bit 0 shifting, bit 1 park request, bit 2 safe state,
    *          bit 3 hold motor torque near 0 (gear-in), bit 4 CAN-loss
-   *          gear hold, bit 5 coast shift
+   *          gear hold, bit 5 coast shift, bit 6 ATF hotmode warn/active
    */
   CanFrame &f = out[0];
   f.id = in.statId;
@@ -80,7 +80,8 @@ static int VcuTx(const CanTxIn &in, CanFrame out[CANIF_MAX_TX]) {
   f.data[6] = t < 0 ? 0 : (t > 255 ? 255 : t);
   f.data[7] = (o.mode == TCU_SHIFT ? 1 : 0) | (o.parkRequest ? 2 : 0) |
               (o.safeOutputs ? 4 : 0) | (o.tqHold ? 8 : 0) |
-              (o.canLossHold ? 16 : 0) | (o.coast ? 32 : 0);
+              (o.canLossHold ? 16 : 0) | (o.coast ? 32 : 0) |
+              (o.hotMode != HOTMODE_OFF ? 64 : 0);
   /* Second status frame COMM_STAT_ID + 1:
    *  byte 0-1 minimum motor speed the TCU asks for, rpm (0 = none): park
    *          release (700 rpm, held 2 s) and PumpFaultAct = Motor. The

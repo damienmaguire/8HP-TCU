@@ -28,7 +28,7 @@
    3. Display values
  */
 // Next param id (increase when adding a new parameter!): 286
-// Next value id: 2207. Retired ids are never reused (test_params.cpp).
+// Next value id: 2209. Retired ids are never reused (test_params.cpp).
 // Retired parameter ids: once used by this firmware, now removed. A saved
 // parameter page may still hold them, so the start-up flash check
 // (flashguard.h) treats them as ours and parm_load() skips them.
@@ -455,7 +455,9 @@
   VALUE_ENTRY(pwIn, "us", 2203)                                                \
   VALUE_ENTRY(pwOut, "us", 2204)                                               \
   VALUE_ENTRY(spdInShort, "", 2205)                                            \
-  VALUE_ENTRY(spdOutShort, "", 2206)
+  VALUE_ENTRY(spdOutShort, "", 2206)                                           \
+  VALUE_ENTRY(hotMode, HOTMODES, 2207)                                         \
+  VALUE_ENTRY(hotTqCap, "Nm", 2208)
 
 // Generate the version string. This must be formatted without spaces to meet
 // the format requirements of the "units".
@@ -506,6 +508,7 @@
 #define SPDDIAGS "0=OK, 1=Open, 2=Short, 3=NoSignal"
 // Speed sensor direction from the pulse width (speedsens.h).
 #define DIRS "0=Unknown, 1=Forward, 2=Reverse"
+#define HOTMODES "0=Off, 1=Warn, 2=Active, 3=TqCut"
 #define LEVERSTATES "0=P, 1=R, 2=N, 3=D, 4=M"
 #define ATFINPUTS "0=TempIn1, 1=TempIn2"
 #define GPOUTFUNCS "0=Off, 1=On, 2=StarterLock"

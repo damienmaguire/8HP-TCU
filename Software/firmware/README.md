@@ -491,7 +491,8 @@ stm32_tcu.cpp) at what the old parameter defaulted to.
   target gear, fault, torque intervention request Nm (signed;
   0 when there is none), ATF + 40,
   flags (bit 0 shifting, 1 park request, 2 safe state, 3 hold motor
-  torque near 0 for gear-in, 4 CAN-loss gear hold, 5 coast shift). The
+  torque near 0 for gear-in, 4 CAN-loss gear hold, 5 coast shift,
+  6 ATF hotmode warning/active). The
   torque intervention (bytes 4-5, signed Nm change, `KF_MEHAUPT` /
   `KF_MENACH`, chosen by `TqInterv`, default upshifts) and bit 3 are what
   the VCU (ZombieVerter) must act on to cut or hold the motor torque.
@@ -667,6 +668,46 @@ the valve polarity (A, B, K0/TCC rising; C, D, E, SYS falling) match.
 (0.95 A peak, 0.4 A hold); Damien's 2 Dec bench showed POS at about
 0.42 A locks 6th and POS off blocks the clutch feeds. The firmware follows
 the bench.
+
+## Q030 oil-temperature shift calibration & hotmode (19 Dec 2026)
+
+All five OEM Q030 (GA8P75HZ) oil-temperature shift calibration levers from
+Ian's flash extraction (`0929C03_ZHQB0300_8PXYPH00_Q030B`, `[C]`) are active
+and unit-tested:
+
+1. **Per-shift cold/hot fill-pressure offset (`KF_POFMTCG12..78`):** Added
+   to `KL_PFCG` + `KF_POFMTN` during upshift fill-equalise (`sas.cpp`) to
+   boost cold fill pressure (+0.15 to +0.70 bar at 0 °C, up to +2.65 bar at
+   −30 °C on 4→5) and compensate for hot-oil internal leakage (+0.03 to
+   +0.20 bar at 110 °C).
+2. **Per-shift oncoming shift-pressure offset (`KF_POKZUMTCG12..78`):**
+   Added to `KF_PKZU` during upshift ramp 1 (`sas.cpp`) over torque × oil
+   temperature — boosts cold low-torque pressure to prevent flare, trims cold
+   high-torque pressure to prevent harsh shifts, and adds a small hot-oil
+   boost at 110 °C.
+3. **Speed- and temperature-dependent clutch drain tracker (`KF_TENTLEER_A..E`):**
+   `Tcu::DrainMs()` looks up drain time over both ATF temperature and input
+   speed (`n_t`), capturing centrifugal oil retention on rotating clutches
+   C, D, and E (up to 10 s on clutch E at −40 °C / 9,000 rpm vs 330–520 ms
+   warm) so rapid back-to-back shifts do not double-fill an undrained clutch.
+   `SasConfig::fastFillPct` also supports scaling or skipping quick-fill for
+   a partially drained clutch.
+4. **ATF hotmode thermal protection (127–140 °C, `KL_MHOTMODEMAX_R, 1..8`):**
+   Monitors ATF temperature against OEM thresholds `D_c_TOilCCHot1_Th`
+   (130 °C warning), `CGT_HOTMODE` (133 °C active), and `CGT_HMME` (137 °C
+   torque cut), plus earlier protection for thermally sensitive gears 5–7
+   starting at 127 °C (down to 200 Nm by 130 °C). Uses 3 °C exit hysteresis
+   and smooth `M_HOTMODEMAXDEC/INC` (5 Nm per 10 ms tick) ramping to cap
+   motor torque via CAN `0x301` bytes 4–5 (and `0x0A0` if enabled), sets
+   `0x301` byte 7 bit 6, and publishes spot values `hotMode` (id 2207) and
+   `hotTqCap` (id 2208). Stays safely off if the ATF sensor is faulted or out
+   of range.
+5. **Cold torque-cut delay (`KL_TVCGMEA12..78`) & shift-end hold (`KL_TVCGSAENDHS/RS_A..E`):**
+   Below 10 °C, upshift torque cuts are delayed by `KL_TVCGMEA` (+150 ms at
+   −20 °C on 1→2, +50 ms at −30 °C on 2→3 and 3→4), and `SasShift` holds the
+   shift state machine at the end of upshifts (`KL_TVCGSAENDHS`) and
+   downshifts (`KL_TVCGSAENDRS`) for up to 200 ms at −20 °C (10–120 ms warm)
+   so cold oil finishes settling before releasing.
 
 ## Torque input, adaptation, diagnosis, lock-up, status stream
 

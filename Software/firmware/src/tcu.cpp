@@ -42,7 +42,8 @@ Tcu::Tcu()
       tqRamp(0), tqRampStep(0), gearErrMs(0), firstTick(true),
       fromPark(false), pnMs(0), npMs(0), relMs(-1), engMs(-1), prevMode(TCU_INIT),
       relWaitMs(0), tipLeft(0),
-      fromDrive(false), revRoll(false), tccLocked(false) {
+      fromDrive(false), revRoll(false), tccLocked(false),
+      hotMode(HOTMODE_OFF), hotTqCap(0) {
   out.mode = TCU_INIT;
   out.gear = GEAR_N;
   out.target = GEAR_N;
@@ -93,6 +94,10 @@ void Tcu::ForceSafe(TcuFault f) {
   out.tipAuto = false;
   tipLeft = 0;
   tccLocked = false;
+  hotMode = HOTMODE_OFF;
+  hotTqCap = 0;
+  out.hotMode = HOTMODE_OFF;
+  out.hotTqCap = 0;
   out.tccLocked = false;
   tccCtl.Reset();
   tqRamp = 0;
@@ -839,6 +844,9 @@ void Tcu::Tick10ms(const TcuInputs &in) {
     out.tqDelta = 0;
   }
 
+  // ---- Q030 Hotmode thermal protection (127-137 degC) -----------------
+  UpdateHotmode(in);
+
   // ---- Line pressure --------------------------------------------------
   out.pSys = LinePressure(in, minLine);
   // COMM_CANLOSS_MODE = hold: hold the gear at high line pressure so nothing slips.
@@ -889,13 +897,96 @@ void Tcu::EndShiftAbortBack(const TcuInputs &in) {
   tqRampStep = steps > 0 ? (tqRamp + (tqRamp > 0 ? steps - 1 : -(steps - 1))) / steps : tqRamp;
 }
 
-// Drain time of a clutch, ms (KF_TENTLEER_x over ATF temperature; its
-// second axis has no input quantity in the export and every row is the
-// same, so it is read at 0). 330e: 9 s at -40 C, 350-400 ms warm.
+/* Drain time of a clutch, ms (KF_TENTLEER_A..E over ATF temperature x
+ * input speed). Stationary brakes A/B are flat over RPM, while rotating
+ * clutches C/D/E retain oil longer at higher RPM due to centrifugal force
+ * (e.g. clutch E reaches 10 s at -40 degC / 9000 rpm vs 520 ms warm). */
 int32_t Tcu::DrainMs(int clutch, const TcuInputs &in) const {
   if (clutch < 0 || clutch >= CL_COUNT)
     return 0;
-  return Cal::Map(Cal::Clutch()[clutch].tentleer, in.temp, 0);
+  int32_t nt = in.n_t > 0 ? in.n_t : 0;
+  return Cal::Map(Cal::Clutch()[clutch].tentleer, in.temp, nt);
+}
+
+/* Q030 ATF over-temperature hotmode (D_c_TOilCCHot1_Th = 130 C,
+ * CGT_HOTMODE = 133 C, CGT_HMME = 137 C, KL_MHOTMODEMAX_R, 1..8).
+ * Gears 5-7 are the most thermally sensitive and begin derating at 127 C
+ * (down to 200 Nm by 130 C). A 3 degC exit hysteresis prevents chatter,
+ * and M_HOTMODEMAXDEC/INC (5 Nm per 10 ms tick) ramp the cap smoothly.
+ * If the ATF sensor is faulted or out of physical range, hotmode stays
+ * off so a broken sensor cannot cause a spurious torque cut. */
+void Tcu::UpdateHotmode(const TcuInputs &in) {
+  static const int32_t HOTMODE_HYST_C = 3;
+  static const int32_t HOTMODE_G567_TH_C = 127;
+  if (in.tempFault || in.temp < -60 || in.temp > 200) {
+    hotMode = HOTMODE_OFF;
+    hotTqCap = 0;
+    out.hotMode = HOTMODE_OFF;
+    out.hotTqCap = 0;
+    return;
+  }
+  const GlobalCal &g = *Cal::Active().global;
+  int gearIdx = -1;
+  if (out.gear == GEAR_R)
+    gearIdx = 0;
+  else if (out.gear >= GEAR_1 && out.gear <= GEAR_8)
+    gearIdx = (int)out.gear;
+  bool g567 = (gearIdx >= 5 && gearIdx <= 7);
+  int32_t warnTh = g567 ? HOTMODE_G567_TH_C : g.c_toil_hot1;
+
+  // Escalate immediately above each threshold; clear only after 3 degC drop.
+  if (in.temp >= g.cgt_hmme)
+    hotMode = HOTMODE_TORQUE_CUT;
+  else if (in.temp >= g.cgt_hotmode) {
+    if (hotMode < HOTMODE_ACTIVE || in.temp <= g.cgt_hmme - HOTMODE_HYST_C)
+      hotMode = HOTMODE_ACTIVE;
+  } else if (in.temp >= warnTh) {
+    if (hotMode < HOTMODE_WARN || in.temp <= g.cgt_hotmode - HOTMODE_HYST_C)
+      hotMode = HOTMODE_WARN;
+  } else if (in.temp <= warnTh - HOTMODE_HYST_C) {
+    hotMode = HOTMODE_OFF;
+  }
+
+  bool driving = (out.mode == TCU_DRIVE || out.mode == TCU_SHIFT);
+  bool capActive = driving && gearIdx >= 0 &&
+                   (hotMode >= HOTMODE_ACTIVE || (g567 && hotMode >= HOTMODE_WARN));
+  int32_t dec = g.m_hotmode_dec > 0 ? g.m_hotmode_dec : 5;
+  int32_t inc = g.m_hotmode_inc > 0 ? g.m_hotmode_inc : 5;
+
+  if (capActive) {
+    int32_t target = Cal::Curve(Cal::HotmodeMax()[gearIdx], in.temp);
+    if (hotTqCap <= 0) {
+      // Enter smoothly from current motor torque (never jump above it or below target).
+      hotTqCap = in.m_t > target ? in.m_t : target;
+    }
+    if (hotTqCap > target) {
+      hotTqCap -= dec;
+      if (hotTqCap < target)
+        hotTqCap = target;
+    } else if (hotTqCap < target) {
+      hotTqCap += inc;
+      if (hotTqCap > target)
+        hotTqCap = target;
+    }
+  } else if (hotTqCap > 0) {
+    if (!driving) {
+      hotTqCap = 0;
+    } else {
+      int32_t release = in.m_t > 500 ? in.m_t : 500;
+      hotTqCap += inc;
+      if (hotTqCap >= release)
+        hotTqCap = 0;
+    }
+  }
+
+  // Apply the torque cap via out.tqDelta (sent on CAN 0x301 bytes 4-5).
+  if (hotTqCap > 0 && driving && in.canOk && in.m_t > hotTqCap) {
+    int32_t hotDelta = hotTqCap - in.m_t; // negative Nm reduction request
+    if (hotDelta < out.tqDelta)
+      out.tqDelta = hotDelta;
+  }
+  out.hotMode = hotMode;
+  out.hotTqCap = hotTqCap;
 }
 
 /* POS valve rule (Damien, 13 Dec 2026; his 2 Dec bench: POS on with C/D/E

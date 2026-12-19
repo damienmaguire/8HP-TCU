@@ -129,6 +129,8 @@ struct ClutchFillCal
    CalMap tosfhs; // KF_TOSFHS_xy
    CalMap tosfrs; // KF_TOSFRS_xy
    CalMap tentleer; // KF_TENTLEER_xy
+   CalCurve tvcgsaendhs; // KL_TVCGSAENDHS_xy (shift-end hold upshift, ms vs degC)
+   CalCurve tvcgsaendrs; // KL_TVCGSAENDRS_xy (shift-end hold downshift, ms vs degC)
 };
 
 struct EngageCal
@@ -159,6 +161,11 @@ struct GlobalCal
    CalMap kieds_falling; // KF_KIEDSCGFAACE
    CalMap psysn; // KF_PSYSN
    CalCurve tvpsein; // KL_TVPSEIN
+   int32_t c_toil_hot1; // D_c_TOilCCHot1_Th (1st over-temp warning, degC)
+   int32_t cgt_hotmode; // CGT_HOTMODE (hotmode active threshold, degC)
+   int32_t cgt_hmme; // CGT_HMME (hotmode engine torque cut threshold, degC)
+   int32_t m_hotmode_dec; // M_HOTMODEMAXDEC (hotmode torque cap ramp-down, Nm/tick)
+   int32_t m_hotmode_inc; // M_HOTMODEMAXINC (hotmode torque cap ramp-up, Nm/tick)
 };
 
 extern const UpShiftCal calUp[CAL_NUM_PAIRS];     // 12 23 34 45 56 67 78
@@ -168,6 +175,7 @@ extern const EngageCal calEngage[9];              // gear-in from N: R, 1..8
 extern const CalCurve calEds[7];                  // A B C D E SYS K0, mbar -> 0.1 mA
 extern const CalMap calPsys[9];                   // R 1 2 3 4 5 6 7 8, x=m_t Nm, y=speed rpm
 extern const GlobalCal calGlobal;
+extern const CalCurve calHotmodeMax[9];           // KL_MHOTMODEMAX_R, 1..8, degC -> Nm
 // OEM Sport set (Q030 *SPORT* labels, Normal label where none exists)
 extern const UpShiftCal calUpSport[CAL_NUM_PAIRS];
 extern const DownShiftCal calDownSport[CAL_NUM_PAIRS];

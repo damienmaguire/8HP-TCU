@@ -62,7 +62,7 @@ static double DefaultOf(const char *name) {
 }
 
 static const int kNextParamId = 286; // keep equal to param_prj.h
-static const int kNextValueId = 2207;
+static const int kNextValueId = 2209;
 
 static const int retired[] = {PARAM_RETIRED_IDS};
 
@@ -199,6 +199,8 @@ static const Frozen frozen[] = {
     {"PholdCurrent", 285},
     {"dirIn", 2201}, {"dirOut", 2202}, {"pwIn", 2203}, {"pwOut", 2204},
     {"spdInShort", 2205}, {"spdOutShort", 2206},
+    // Q030 ATF hotmode thermal protection (19 Dec 2026)
+    {"hotMode", 2207}, {"hotTqCap", 2208},
 };
 
 static const Entry *Find(const char *name) {

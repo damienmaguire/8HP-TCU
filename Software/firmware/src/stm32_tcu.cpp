@@ -899,6 +899,8 @@ static void SendStatus(const TcuOutputs &o, int32_t temp) {
     int32_t ceil = COMM_TQ_CEIL_NM;
     if (ceil <= 0)
       ceil = Cal::Active().size->torqueClassNm; // [I] size data
+    if (o.hotTqCap > 0 && o.hotTqCap < ceil)
+      ceil = o.hotTqCap;
     CanIf::PackTqCeiling(ceil, tqCeilCounter, d);
     tqCeilCounter = (uint8_t)((tqCeilCounter + 1) % 15);
     can1->Send(CANIF_TQ_CEIL_ID, d, 8);
@@ -1077,6 +1079,7 @@ static void Ms1Task() {
 }
 
 static int32_t atfTemp = 40;
+static bool atfSensorFault = false;
 static int32_t vbatmV = 12000;
 static OnTimeLimit parkMagLimit; // park magnet: at most 1 s per energise
 static ParkTestPulse parkTestPulse; // bench test (ParkHoldTest), own 1 s limit
@@ -1202,6 +1205,7 @@ static void Ms10Task() {
   if (in.n_mot < 0)
     in.n_mot = -in.n_mot;
   in.temp = atfTemp;
+  in.tempFault = atfSensorFault;
   in.vbat = vbatmV;
   in.speedsValid = spdOut.Valid() || in.n_ab == 0;
   in.driverFault = driverFault;
@@ -1504,6 +1508,8 @@ static void Ms10Task() {
   Param::SetInt(Param::nMot, in.n_mot);
   Param::SetInt(Param::mTq, in.m_t);
   Param::SetInt(Param::tqDelta, o.tqDelta);
+  Param::SetInt(Param::hotMode, o.hotMode);
+  Param::SetInt(Param::hotTqCap, o.hotTqCap);
   Param::SetInt(Param::shiftMs, o.shiftMs);
   Param::SetInt(Param::shiftRes, o.shiftRes);
   Param::SetInt(Param::slipMs, o.slipMs);
@@ -1640,12 +1646,15 @@ static void Ms100Task() {
   if (Param::GetInt(Param::AtfSource) == 1) {
     if (ohm < Param::GetInt(Param::AtfRMin) || ohm > Param::GetInt(Param::AtfRMax)) {
       atfTemp = ATF_SUBSTITUTE_C; // open (-1), short or out of range
+      atfSensorFault = true;
       ErrorMessage::Post(ERR_ATFSENSOR);
     } else {
       atfTemp = AnaConv::AtfTempC(ohm);
+      atfSensorFault = false;
     }
   } else {
     atfTemp = Param::GetInt(Param::AtfFixed);
+    atfSensorFault = false;
   }
   Param::SetInt(Param::atfTemp, atfTemp);
   {

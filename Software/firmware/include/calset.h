@@ -155,6 +155,8 @@ int ActiveSolSet();
 const CalCurve *Eds();
 /// Per-clutch fill data of the active row and DriveMode [5].
 const ClutchFillCal *Clutch();
+/// Per-gear hotmode torque ceiling curves [9] (R, 1..8; degC -> Nm).
+const CalCurve *HotmodeMax();
 /// Reference table of a size row by A2L name, 0 if it has none.
 const CalRef *Ref(const CalSizeInfo &s, const char *name);
 /// The active variant's tables.

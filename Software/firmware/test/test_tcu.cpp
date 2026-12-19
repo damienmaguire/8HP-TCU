@@ -2340,7 +2340,165 @@ static void TestParkHoldTestPulse() {
   CHECK(b3.Tick(true));
 }
 
+
+/* Q030 clutch drain-time speed/temp tracker (KF_TENTLEER_A..E) and
+ * ATF hotmode thermal protection (127-137 C, KL_MHOTMODEMAX_R, 1..8). */
+static void TestQ030DrainAndHotmode() {
+  // --- Part 1: KF_TENTLEER_A..E cold + centrifugal speed-dependent drain ---
+  {
+    auto measureDrainWaitMs = [](int32_t temp, int32_t nOut) {
+      Tcu t;
+      TcuConfig c = Cfg();
+      c.shiftMode = SHIFT_VCU;
+      t.Configure(c);
+      TcuInputs in = In();
+      in.temp = temp;
+      in.selector = SEL_D;
+      in.gearReq = 1;
+      t.Ready();
+      CHECK(EngageTo(t, in, SEL_D));
+      in.n_ab = nOut;
+      in.n_t = Gears::SyncSpeed(GEAR_1, nOut);
+      in.n_mot = in.n_t;
+      in.m_t = 120;
+      t.Tick10ms(in);
+      // Shift 1 -> 2 (applies E), let C drain, then 2 -> 1 (releases rotating clutch E)
+      in.gearReq = 2;
+      CHECK(RunTicks(t, in, 600));
+      CHECK_EQ(t.Out().gear, GEAR_2);
+      for (int i = 0; i < 300; i++)
+        t.Tick10ms(in);
+      in.gearReq = 1;
+      for (int i = 0; i < 600 && !(t.Out().mode == TCU_DRIVE && t.Out().gear == GEAR_1); i++) {
+        CHECK(RunTicks(t, in, 1));
+      }
+      CHECK_EQ(t.Out().gear, GEAR_1);
+      // Request 1 -> 2 immediately and count ticks until E has finished draining.
+      in.gearReq = 2;
+      int waitTicks = 0;
+      while (t.Out().mode != TCU_SHIFT && waitTicks < 500) {
+        t.Tick10ms(in);
+        if (t.Out().mode != TCU_SHIFT)
+          waitTicks++;
+      }
+      CHECK_EQ(t.Out().mode, TCU_SHIFT);
+      return waitTicks * 10;
+    };
+    int32_t warmLo = measureDrainWaitMs(70, 300);  // n_t ~1414 rpm, 70 C -> ~520 ms
+    int32_t coldLo = measureDrainWaitMs(0, 300);   // n_t ~1414 rpm, 0 C  -> ~1020 ms
+    int32_t coldHi = measureDrainWaitMs(0, 1200);  // n_t ~5657 rpm, 0 C  -> ~1710 ms (centrifugal!)
+    CHECK(coldLo > warmLo + 400);
+    CHECK(coldHi > coldLo + 400);
+  }
+
+  // --- Part 2: Q030 Hotmode thermal protection (127-140 C) & CAN 0x301 cap ---
+  {
+    // Verify all GearboxType variants expose valid Q030 hotmode tables
+    for (int v = 0; v < CALVAR_COUNT; v++) {
+      Cal::Select(v);
+      CHECK_EQ(Cal::Active().global->c_toil_hot1, 130);
+      CHECK_EQ(Cal::Active().global->cgt_hotmode, 133);
+      CHECK_EQ(Cal::Active().global->cgt_hmme, 137);
+      CHECK_EQ(Cal::Curve(Cal::HotmodeMax()[5], 130), 200);
+    }
+    Cal::Select(CALVAR_330E);
+
+    Tcu t;
+    TcuConfig c = Cfg();
+    c.shiftMode = SHIFT_VCU;
+    t.Configure(c);
+    TcuInputs in = In();
+    in.temp = 80;
+    in.selector = SEL_D;
+    in.gearReq = 1;
+    t.Ready();
+    CHECK(EngageTo(t, in, SEL_D));
+
+    // Normal temp: hotmode off, no torque cap
+    in.n_ab = 800;
+    in.n_t = Gears::SyncSpeed(GEAR_1, in.n_ab);
+    in.n_mot = in.n_t;
+    in.m_t = 450;
+    t.Tick10ms(in);
+    CHECK_EQ(t.Out().hotMode, HOTMODE_OFF);
+    CHECK_EQ(t.Out().hotTqCap, 0);
+    CHECK_EQ(t.Out().tqDelta, 0);
+
+    // 130 C in 1st: HOTMODE_WARN (below CGT_HOTMODE 133 C -> warning only, no cap yet)
+    in.temp = 130;
+    t.Tick10ms(in);
+    CHECK_EQ(t.Out().hotMode, HOTMODE_WARN);
+    CHECK_EQ(t.Out().hotTqCap, 0);
+    CHECK_EQ(t.Out().tqDelta, 0);
+
+    // 133 C in 1st: HOTMODE_ACTIVE -> ramps smoothly at 5 Nm/tick down to 400 Nm
+    in.temp = 133;
+    t.Tick10ms(in);
+    CHECK_EQ(t.Out().hotMode, HOTMODE_ACTIVE);
+    CHECK_EQ(t.Out().hotTqCap, 445); // 450 - 5 Nm
+    CHECK_EQ(t.Out().tqDelta, -5);
+    for (int i = 0; i < 15; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().hotTqCap, 400);
+    CHECK_EQ(t.Out().tqDelta, -50); // 400 - 450 Nm sent on CAN 0x301
+
+    // 137 C in 1st: HOTMODE_TORQUE_CUT
+    in.temp = 137;
+    t.Tick10ms(in);
+    CHECK_EQ(t.Out().hotMode, HOTMODE_TORQUE_CUT);
+    CHECK_EQ(t.Out().hotTqCap, 400);
+
+    // Hysteresis: 135 C stays in HOTMODE_TORQUE_CUT; 134 C drops to HOTMODE_ACTIVE
+    in.temp = 135;
+    t.Tick10ms(in);
+    CHECK_EQ(t.Out().hotMode, HOTMODE_TORQUE_CUT);
+    in.temp = 134;
+    t.Tick10ms(in);
+    CHECK_EQ(t.Out().hotMode, HOTMODE_ACTIVE);
+
+    // Cool down to 126 C: clears to HOTMODE_OFF and ramps cap back to 0 (uncapped)
+    in.temp = 126;
+    for (int i = 0; i < 30; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().hotMode, HOTMODE_OFF);
+    CHECK_EQ(t.Out().hotTqCap, 0);
+    CHECK_EQ(t.Out().tqDelta, 0);
+
+    // Sensor fault (tempFault = true): hotmode must stay OFF even at 140 C
+    in.temp = 140;
+    in.tempFault = true;
+    t.Tick10ms(in);
+    CHECK_EQ(t.Out().hotMode, HOTMODE_OFF);
+    CHECK_EQ(t.Out().hotTqCap, 0);
+    CHECK_EQ(t.Out().tqDelta, 0);
+    in.tempFault = false;
+
+    // Gears 5-7 thermal sensitivity: shift up to 5th, verify 127 C -> 350 Nm, 130 C -> 200 Nm
+    in.temp = 80;
+    in.m_t = 400;
+    for (int g = 2; g <= 5; g++) {
+      in.gearReq = (uint8_t)g;
+      CHECK(RunTicks(t, in, 600));
+      CHECK_EQ(t.Out().gear, (uint8_t)g);
+      for (int k = 0; k < 80; k++)
+        t.Tick10ms(in);
+    }
+    in.temp = 127;
+    for (int i = 0; i < 20; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().hotMode, HOTMODE_WARN);
+    CHECK_EQ(t.Out().hotTqCap, 350);
+    CHECK_EQ(t.Out().tqDelta, -50);
+    in.temp = 130;
+    for (int i = 0; i < 40; i++)
+      t.Tick10ms(in);
+    CHECK_EQ(t.Out().hotTqCap, 200);
+    CHECK_EQ(t.Out().tqDelta, -200); // 200 - 400 Nm cap on CAN 0x301
+  }
+}
+
 void TestTcu() {
+  TestQ030DrainAndHotmode();
   TestBistablePark();
   TestParkHoldTestPulse();
   TestSoftAbort();

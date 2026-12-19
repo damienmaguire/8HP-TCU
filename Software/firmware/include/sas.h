@@ -122,6 +122,11 @@ struct SasConfig
    /* SlipScale: scale on the OEM target slip time KF_WTSGLS, % (100 or 0
     * = as calibrated; more = a slower, gentler speed change). */
    int32_t slipPct;
+   /* Quick-fill pulse scale for a partially drained clutch, %:
+    *  0 or 100 = full OEM quick-fill (KL_TSFCG + KF_TOSF*)
+    *  1..99    = scaled quick-fill pulse when clutch is still partially full
+    *  < 0      = skip quick-fill straight to fill-equalise */
+   int32_t fastFillPct;
    TqShapeConfig tq;    // torque request shaping (tqshape.h)
 };
 
@@ -236,6 +241,7 @@ private:
    int32_t tSfEnd;      // downshift: tShift at the end of the KZU quick fill
    int32_t mtHyd;       // input torque latched at the start (see Tick)
    int32_t tInertia;    // tShift when the inertia phase began, -1 = not yet
+   int32_t tEndHold;    // ms spent in KL_TVCGSAENDHS/RS shift-end hold (-1 = not yet)
    bool transfer;       // torque transfer has started (TransferStarted)
    TqShape tqs;         // torque request for this shift
 };
