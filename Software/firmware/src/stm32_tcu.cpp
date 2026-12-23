@@ -32,8 +32,9 @@
  * PB6), on by default (Can2Enable = 1). By default the only frames sent
  * are the two TCU status frames 0x301 / 0x302 on CAN1 (CanTxEnable = 1),
  * plus any frames the user has set up in the CAN map (empty by default;
- * sent on CAN1 every 10 ms, or every 100 ms with CanPeriod = 0);
- * COMM_LOG_ENABLE is false. SDO replies on CAN1 are only
+ * sent on CAN1 every 10 ms, or every 100 ms with CanPeriod = 0), and,
+ * with a CAN gear lever selected, the lever display frame (0x3FD for the
+ * BMW GWS) on the LeverBus bus; COMM_LOG_ENABLE is false. SDO replies on CAN1 are only
  * sent when a tool asks for them. The LIN pump master (TJA1021) is off by
  * default (LinPumpEnable = 0).
  */
@@ -251,7 +252,6 @@ static const bool COMM_LOG_ENABLE = false;    // CAN2 logging frames off
 static const uint32_t COMM_LOG_BASE_ID = 1520; // their first id (0x5F0) if turned on
 static const bool COMM_TQ_CEIL_TX = false;    // 0x0A0 torque ceiling frame off
 static const int COMM_TQ_CEIL_NM = 0;         // 0 = use the gearbox torque class
-static const bool COMM_LEVER_TX = false;      // no display / LED frames to the lever
 static const int COMM_LEVER_TIMEOUT_MS = 0;   // 0 = the lever type's own timeout
 static const int COMM_LEVER_DEB = 2;          // lever position must repeat in 2 frames
 static const int COMM_LEVER_MSUB = 1;         // lever M position sub-code
@@ -1447,10 +1447,14 @@ static void Ms10Task() {
         bus->Send(sf[i].id, sf[i].data, sf[i].dlc);
     }
   }
-  // Lever display / LEDs: only with COMM_LEVER_TX (off) and CanTxEnable. Only
-  // one node may own these ids (see README "CAN gear levers").
-  if (lever.IsCan() && Param::GetBool(Param::CanTxEnable) &&
-      COMM_LEVER_TX) {
+  // Lever display / LEDs: sent whenever a CAN lever is selected and
+  // CanTxEnable is on (there is no separate switch). For the BMW GWS
+  // (F30 / F11) this is 0x3FD every 100 ms: it carries the gear (P / R /
+  // N / D) that lights the LEDs, but only while t15 (KL15 on the T15 pin)
+  // is high; with t15 low it sends "all off". Only one node may send
+  // these ids on a bus: do not share it with a live EGS, ZombieVerter or
+  // DDE emulator that also sends 0x3FD (see README "CAN gear levers").
+  if (lever.IsCan() && Param::GetBool(Param::CanTxEnable)) {
     LeverTxIn lt = {Param::GetBool(Param::t15), in.selector, o.gear};
     CanFrame lf[LEVER_MAX_TX];
     int nl = lever.Tx10ms(lt, lf);

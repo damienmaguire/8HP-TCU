@@ -25,7 +25,7 @@ Connector housing, header, plug and pins are the same as ZombieVerter VCU.
 
 ## Shifters
 
-`ShifterType` picks the lever. The CAN levers are ported from the ZombieVerter (`Stm32-vcu`, branch `BMW-F11-Dev`, `src/shifters/`). Host tests cover them. None has been tried on hardware. Messages the TCU sends stay off until both `LeverTxEnable` and `CanTxEnable` are on.
+`ShifterType` picks the lever. The CAN levers are ported from the ZombieVerter (`Stm32-vcu`, branch `BMW-F11-Dev`, `src/shifters/`). Host tests cover them. None has been tried on hardware. The TCU sends the lever display (for the BMW GWS, `0x3FD`) whenever `CanTxEnable` is on (the default); there is no separate switch. Only one node may send it on a bus.
 
 | Setting | Lever | Interface | Where it stands |
 |---|---|---|---|
@@ -46,7 +46,7 @@ In development. The firmware is in this repository, with host tests. On 16 Dec 2
 Written so far, and not all of it tried on the hardware:
 
 - Solenoid and line-pressure control, and the shift maps.
-- Gear levers, in the table above. For the BMW GWS, the TCU can send the lever display message `0x3FD`. That sending stays off until you enable it.
+- Gear levers, in the table above. For the BMW GWS, the TCU can send the lever display message `0x3FD`. It is sent whenever `CanTxEnable` is on, and shows the gear only while `t15` (KL15) is high. Only one node may send it on a bus.
 - Park lock (330e bistable `POS` + `PHOLD`). Bench-verified on 18 Dec 2026 (engage, release, and 12 V aux-pump emergency release); stays off by default (`ParkCtrl = 0`) until enabled.
 - LIN oil pump, for the 330e only. Off until you enable it.
 - Gear-in from N while the car is moving. Above a walking pace the TCU picks a gear that suits the road speed instead of 1st. R is only engaged at a standstill. On the 8HP install the motor only turns forwards (the inverter's forward direction line is tied to 12 V), so reverse comes from the gearbox's R gear alone.

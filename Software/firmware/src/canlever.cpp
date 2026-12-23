@@ -267,7 +267,7 @@ void CanLever::Tick10ms(bool engageOk, bool driveOk) {
   }
 }
 
-// Display / LED frames due this cycle (only sent with COMM_LEVER_TX).
+// Display / LED frames due this cycle (the caller sends them when CanTxEnable is on).
 int CanLever::Tx10ms(const LeverTxIn &in, CanFrame out[LEVER_MAX_TX]) {
   int n = 0;
   uint8_t st = State();

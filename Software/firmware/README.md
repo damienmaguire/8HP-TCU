@@ -19,7 +19,8 @@ SDO on top of libopencm3.
 > speed request used to leave P. Set `CanTxEnable = 0` to send nothing.
 > Frames you set up in the CAN map are sent too (none by default, see
 > the CAN map note under the CAN section). The status stream (`StreamEnable`),
-> lever TX, the 0x0A0 torque ceiling and the CAN2 log stay off. SDO
+> 0x0A0 torque ceiling and the CAN2 log stay off. The lever display
+> (0x3FD for the BMW GWS) is sent with CanTxEnable. SDO
 > replies on CAN1 only go out when a tool asks.
 > Immobiliser handling is out of scope.
 >
@@ -540,8 +541,11 @@ fault, at any speed, so the TCU can engage a gear that suits the speed
 (the TCU itself still refuses R while the car moves). A refused request
 flashes the display. N is always allowed. When the lever's frames stop for longer than its timeout,
 the CAN-loss rule applies (hold the last position). `LeverBus` picks
-CAN1 or CAN2. Lever TX (display / LEDs) is **off** in the code
-(`COMM_LEVER_TX`); turning it on also needs `CanTxEnable = 1`. Every
+CAN1 or CAN2. Lever TX (display / LEDs) is **on whenever `CanTxEnable = 1`**
+(the default); there is no separate switch. For the BMW GWS the TCU sends
+0x3FD every 100 ms, but it carries the gear (the LED state) only while `t15`
+(KL15 on the T15 pin) is high; with `t15` low it sends "off". Set
+`CanTxEnable = 0` to send nothing. Every
 `ShifterType` below is still selectable.
 
 | Id | Lever | RX | TX | Timeout | Source |
@@ -570,7 +574,7 @@ Not ported: the PKP2300 regen / heater toggles and state-of-charge bar
 does what it means (park display when not running).
 
 **Only one node may own a lever's TX id** (0x3FD, 0x3F3, 0x02C, 0x215).
-Do not turn lever TX on (`COMM_LEVER_TX`) on a bus with a live EGS, a ZombieVerter
+Do not run the TCU (`CanTxEnable = 1`, a CAN lever selected) on a bus with a live EGS, a ZombieVerter
 running its shifter class (e.g. `F30_Lever`), or the DDE / EGS emulator:
 two senders mean counter and CRC clashes on the lever display. 0x202
 (BMW backlight / dimming) is never sent: it belongs to the body side.

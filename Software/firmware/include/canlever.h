@@ -34,7 +34,9 @@
  *    CAN loss rule (COMM_CANLOSS_MODE) (hold the gear or neutral);
  *  - VCU-only features are not ported (PKP2300 regen / heater toggles and
  *    the state-of-charge bar);
- *  - TX only with COMM_LEVER_TX and CanTxEnable (both off by default).
+ *  - TX (display / LEDs) is sent whenever CanTxEnable is on; there is no
+ *    separate switch. The BMW GWS 0x3FD shows the gear only while t15
+ *    (KL15) is high. Only one node may send a lever's TX id on a bus.
  *    0x202 (BMW backlight) is never sent.
  *
  * Types (ShifterType ids; 1 = Analog is not a CAN lever):
