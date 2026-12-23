@@ -28,7 +28,8 @@ alive counter = byte 1 low nibble, 0…14.
 | `0x39A` | both | 1 s | 6 | EGS TX — gear code |
 | `0x518` | both | ~642 ms | 8 | EGS TX — network management (node `0x18`) |
 | `0x598` | both | 1 s + burst | 8 | EGS TX — service channel + EWS challenge |
-| `0x0A0` / `0x0A6` / `0x0A7` / `0x0B0` | PT-CAN2 | 10 ms | 8/8/7/8 | EGS-candidate high-rate status |
+| `0x0A0` / `0x0B0` | PT-CAN2 | 10 ms | 8/8 | EGS TX — torque limit / torque request |
+| `0x0A6` / `0x0A7` | PT-CAN2 | 10 ms | 8/7 | Engine ECU (see note in (a)) |
 | `0x0A5` | both | 10 / 20 ms | 8 | RX — engine torque / speed (DDE) |
 | `0x0D9` | both | 10 / 20 ms | 8 | RX — pedal (DDE) |
 | `0x12F` | both | 100 ms | 8 | RX — terminal / ignition |
@@ -55,13 +56,21 @@ alive counter = byte 1 low nibble, 0…14.
 - **`0x518` (both, ~642 ms)** — BMW network-management, node byte 7 = `0x18`. The EGS kept
   transmitting control frames after NM stopped, so this is a "be-a-good-citizen" frame, not
   gating. **confirmed**
-- **EGS-candidate 10 ms group — `0x0A0` (K=`0xCC`), `0x0A6` (K=`0xC5`), `0x0A7` (K=`0x23`),
-  `0x0B0` (K=`0x65`):** PT-CAN2 only, all gear-dependent. **analysis** (ownership unproven —
-  needs an EGS-alone bench log). **`0x0A7` byte 2 is the ATF / oil-temperature candidate** —
-  rises monotonically over the warm-up (r ≈ +0.84), roughly °C = raw − 40. **hypothesis**
+- **`0x0B0` (EGS -> DDE, 10 ms, E2E K=`0x65`)** — engine torque request during shifts. Torque fields:
+  Nm = raw × 0.5 − 1023.5, `0xFFF` = no value. Same layout the firmware used up to 8535b28. **analysis**
+  - bits 12…23 slow path (air), bits 24…35 fast path (ignition), bits 36…47 gearbox absorbing torque
+  - bits 48…51 type: 0 none, 2 reduce, 1 increase. A petrol MEVD17.2 (N55) also accepts 8 and 9 as
+    reduce and 7 as increase.
+  - bits 52…63 target engine speed, ×2.5 rpm
+  - Fits the F11 log: bits 36…47 give 2 Nm in P and 17…25 Nm in D, and the low nibble of byte 4 is
+    always `F`, as expected for "no request" in bits 24…35.
+- **`0x0A0` (EGS -> DDE, 10 ms, E2E K=`0xCC`)** — bits 32…43 = max engine torque allowed, same scale.
+  **analysis**
+- **`0x0A6` (K=`0xC5`) and `0x0A7` (K=`0x23`) are sent by the engine ECU, not by the EGS.** Seen as
+  transmit frames of an N55 MEVD17.2 (DLC 8 and 7, 10 ms); not checked on the N47 DDE. So `0x0A7`
+  byte 2 is probably not the ATF temperature. **analysis**
 - **Not yet located** (logs are P/R/D creep only): actual-vs-target gear, shift-in-progress /
-  clutch-lockup, and the **torque-reduction request EGS → DDE** during shifts. Flagged
-  hypothesis in the CSV; a gears-1–4 + kickdown drive closes them.
+  clutch-lockup. `0x0B0` with a real request still needs a gears-1–4 + kickdown drive log.
 
 ---
 
@@ -110,7 +119,7 @@ independently re-confirmed the `0x1AF` speed / gear and `0x0A5` rpm decodes.
 
 **New here:**
 - Independent engine-speed confirmation in **`0x0A5` bytes 5:6 LE × 0.25** (r = 0.979).
-- An **ATF-temperature candidate on `0x0A7` byte 2** (r ≈ 0.84 over warm-up) — not pinned before.
+- `0x0A7` byte 2 tracks the warm-up (r ≈ 0.84), but the frame comes from the engine ECU (see (a)).
 - A few extra PT-CAN2-only periodic IDs (`0x137`, `0x145`, `0x1BA`) as EGS-candidates; undecoded.
 
 This is a standard 8HP45 (N47 diesel). No 8HP45-specific CAN control-frame differences vs the
@@ -120,8 +129,7 @@ prior F11 map were observed.
 
 ## Open loops
 
-- Torque-reduction request (EGS → DDE), actual / target gear, shift-in-progress & clutch-lockup —
+- `0x0B0` with a real torque request, actual / target gear, shift-in-progress & clutch-lockup —
   need a multi-gear drive log.
-- ATF-temperature encoding (`0x0A7` byte 2): confirm factor / offset against a UDS temperature read.
-- EGS-candidate 10 ms group ownership (`0x0A0` / `0x0A6` / `0x0A7` / `0x0B0` / …): confirm with an
-  EGS-alone bench log on both buses.
+- Ownership of the 10 ms group (`0x0A0` / `0x0B0` EGS, `0x0A6` / `0x0A7` engine ECU): confirm on the
+  N47 with an EGS-alone bench log on both buses.
