@@ -505,6 +505,218 @@ static void TestDriveGate() {
   CHECK(l.Flash());
 }
 
+// ---- BMW G-series GWS (GWS__35UP, ShifterType 7) ----
+
+// A G-series 0x197 frame with a valid CRC: lever code in B1 high nibble,
+// counter in B1 low nibble, B2 = FF, B3 = FC | park button.
+static void GwsG197(uint8_t lever, uint8_t cnt, uint8_t park, uint8_t d[4]) {
+  d[1] = (uint8_t)((lever << 4) | (cnt & 0x0F));
+  d[2] = 0xFF;
+  d[3] = (uint8_t)(0xFC | (park & 3));
+  d[0] = GwsLever::RxCrc(d);
+}
+
+static void TestGwsG() {
+  // Ian's test vectors, byte for byte.
+  const uint8_t vec[5][4] = {{0xF1, 0x00, 0xFF, 0xFC},   // centre, ctr 0
+                             {0x7E, 0x01, 0xFF, 0xFC},   // centre, ctr 1
+                             {0xF2, 0x02, 0xFF, 0xFC},   // centre, ctr 2
+                             {0x63, 0x01, 0xFF, 0xFD},   // park pressed, ctr 1
+                             {0x61, 0xE0, 0xFF, 0xFC}};  // power-up, ctr 0
+  for (const auto &v : vec)
+    CHECK_EQ(GwsLever::RxCrc(v), v[0]);
+
+  CanLever l = MakeLever(LEVER_BMW_GWS_G);
+  uint32_t ids[2];
+  CHECK(l.IsCan());
+  CHECK_EQ(l.RxIds(ids), 1);
+  CHECK_EQ(ids[0], GWS_RX_ID);
+  CHECK(!l.Seen());
+  // Power-up frame (lever 0xE): accepted, lever seen, raw code visible.
+  CHECK(l.OnFrame(GWS_RX_ID, vec[4], 4));
+  l.Tick10ms(true);
+  CHECK(l.Seen());
+  CHECK(l.Valid());
+  CHECK_EQ(l.RawMove(), 0x0E);
+  CHECK_EQ(l.State(), GWS_P);
+  // Centre frames, counters 0, 1, 2: accepted (the counter restarted).
+  for (int i = 0; i < 3; i++) {
+    CHECK(l.OnFrame(GWS_RX_ID, vec[i], 4));
+    l.Tick10ms(true);
+  }
+  CHECK_EQ(l.RawMove(), 0);
+  CHECK_EQ(l.CrcErrors(), 0);
+  CHECK_EQ(l.CounterErrors(), 0);
+  CHECK(!l.PButton());
+
+  // Checks: bad CRC, wrong DLC, counter 15, counter jump.
+  uint8_t d[4];
+  GwsG197(0, 3, 0, d);
+  d[0] ^= 1;
+  CHECK(!l.OnFrame(GWS_RX_ID, d, 4));
+  CHECK_EQ(l.CrcErrors(), 1);
+  GwsG197(0, 3, 0, d);
+  CHECK(!l.OnFrame(GWS_RX_ID, d, 5));
+  GwsG197(0, 15, 0, d);
+  CHECK(!l.OnFrame(GWS_RX_ID, d, 4));
+  GwsG197(0, 8, 0, d);
+  CHECK(!l.OnFrame(GWS_RX_ID, d, 4)); // jump of 6
+  CHECK_EQ(l.CounterErrors(), 2);
+  CHECK(!l.OnFrame(0x198, vec[0], 4));
+
+  // The F-series setting (0) cannot read a G lever frame that has a move
+  // or a pressed P button... it accepts the frame (same CRC) but reads
+  // B2 = FF as move 0xF and B3 = FD as "copies disagree", so nothing moves.
+  CanLever f = MakeLever(LEVER_BMW_GWS);
+  uint8_t c = 0;
+  for (int i = 0; i < 4; i++) {
+    GwsG197(3, c++, 1, d);
+    f.OnFrame(GWS_RX_ID, d, 4);
+    f.Tick10ms(true);
+  }
+  CHECK_EQ(f.State(), GWS_P);
+  CHECK(!f.PButton());
+
+  // Transitions under Ian's hypothesis.
+  CanLever g = MakeLever(LEVER_BMW_GWS_G);
+  c = 0;
+  auto feed = [&](uint8_t lever, uint8_t park, int frames, bool ok = true) {
+    for (int i = 0; i < frames; i++) {
+      GwsG197(lever, c, park, d);
+      c = (uint8_t)((c + 1) % 15);
+      CHECK(g.OnFrame(GWS_RX_ID, d, 4));
+      g.Tick10ms(ok);
+      g.Tick10ms(ok);
+    }
+  };
+  feed(0, 0, 3);
+  CHECK_EQ(g.State(), GWS_P);
+  // Pull toward D (3): P -> N.
+  feed(3, 0, 3);
+  CHECK_EQ(g.RawMove(), 3);
+  CHECK_EQ(g.State(), GWS_N);
+  feed(0, 0, 3);
+  // Pull toward D again from N: N -> D (no Down2 code known) [H].
+  feed(3, 0, 3);
+  CHECK_EQ(g.State(), GWS_D);
+  CHECK_EQ(g.Selector(), SEL_D);
+  feed(0, 0, 3);
+  // Push toward R, half (1): D -> N.
+  feed(1, 0, 3);
+  CHECK_EQ(g.State(), GWS_N);
+  feed(0, 0, 3);
+  // Push toward R, full (2): N -> R.
+  feed(2, 0, 3);
+  CHECK_EQ(g.State(), GWS_R);
+  CHECK_EQ(g.Selector(), SEL_R);
+  feed(0, 0, 3);
+  // Pull toward D (3) from R: R -> N.
+  feed(3, 0, 3);
+  CHECK_EQ(g.State(), GWS_N);
+  feed(0, 0, 3);
+  feed(3, 0, 3); // N -> D
+  CHECK_EQ(g.State(), GWS_D);
+  feed(0, 0, 3);
+  // Side gate, each of 4, 5 and 6: D -> M, back to the centre -> D.
+  for (uint8_t gate = 4; gate <= 6; gate++) {
+    feed(gate, 0, 3);
+    CHECK_EQ(g.RawMove(), gate);
+    CHECK_EQ(g.State(), GWS_M);
+    CHECK_EQ(g.Selector(), SEL_D);
+    feed(0, 0, 3);
+    CHECK_EQ(g.State(), GWS_D);
+  }
+  // Invalid (0xF) and power-up (0xE) codes change nothing.
+  feed(0x0F, 0, 3);
+  CHECK_EQ(g.RawMove(), 0x0F);
+  CHECK_EQ(g.State(), GWS_D);
+  feed(0x0E, 0, 3);
+  CHECK_EQ(g.State(), GWS_D);
+  feed(0, 0, 3);
+  // Engage gate: full push to R refused at speed, display flashes.
+  feed(2, 0, 3, false);
+  CHECK_EQ(g.State(), GWS_D);
+  CHECK(g.Flash());
+  feed(0, 0, 3);
+  // P button: FD = pressed -> P. FE (channels disagree) and FF (invalid)
+  // are not a press.
+  feed(0, 2, 3);
+  CHECK_EQ(g.State(), GWS_D);
+  CHECK(!g.PButton());
+  feed(0, 3, 3);
+  CHECK_EQ(g.State(), GWS_D);
+  feed(0, 1, 3, false); // refused at speed
+  CHECK_EQ(g.State(), GWS_D);
+  feed(0, 0, 3);
+  GwsG197(0, c++, 1, d); // Ian's park-pressed vector form, FD
+  CHECK_EQ(d[3], 0xFD);
+  g.OnFrame(GWS_RX_ID, d, 4); g.Tick10ms(true); g.Tick10ms(true);
+  GwsG197(0, c++, 1, d);
+  g.OnFrame(GWS_RX_ID, d, 4); g.Tick10ms(true); g.Tick10ms(true);
+  CHECK(g.PButton());
+  CHECK_EQ(g.State(), GWS_P);
+  feed(0, 0, 3);
+  CHECK(!g.PButton());
+  // One-frame move is not taken (debounce 2).
+  feed(3, 0, 1);
+  feed(0, 0, 3);
+  CHECK_EQ(g.State(), GWS_P);
+  // Timeout 90 ms: still seen, no longer valid.
+  for (int i = 0; i < 12; i++)
+    g.Tick10ms(true);
+  CHECK(g.Seen());
+  CHECK(!g.Valid());
+
+  // TX: G-series sends 0x3FD and 0x202 (0C 00) every 100 ms with t15 on.
+  CanLever t = MakeLever(LEVER_BMW_GWS_G);
+  LeverTxIn in = {true, SEL_P, 0};
+  CanFrame fr[LEVER_MAX_TX];
+  int n3fd = 0, n202 = 0, other = 0;
+  uint8_t lastCnt = 0xFF;
+  for (int i = 0; i < 100; i++) {
+    int n = t.Tx10ms(in, fr);
+    if (n) {
+      CHECK_EQ(n, 2);
+      CHECK_EQ(fr[0].id, GWS_TX_ID);
+      CHECK_EQ(fr[0].dlc, 5);
+      CHECK_EQ(fr[0].data[2], 0x20); // P
+      CHECK_EQ(fr[0].data[3], 0xFC);
+      CHECK_EQ(fr[0].data[4], 0xFF);
+      CHECK_EQ(fr[0].data[0], GwsLever::TxCrc(fr[0].data));
+      CHECK(fr[0].data[1] != lastCnt); // counter changes
+      lastCnt = fr[0].data[1];
+      n3fd++;
+      CHECK_EQ(fr[1].id, 0x202);
+      CHECK_EQ(fr[1].dlc, 2);
+      CHECK_EQ(fr[1].data[0], 0x0C);
+      CHECK_EQ(fr[1].data[1], 0x00);
+      n202++;
+    }
+    other += n > 2;
+  }
+  CHECK_EQ(n3fd, 10);
+  CHECK_EQ(n202, 10);
+  CHECK_EQ(other, 0);
+  // Before KL15 the display is off and the backlight code is 0x00.
+  CanLever t2 = MakeLever(LEVER_BMW_GWS_G);
+  in.run = false;
+  for (int i = 0; i < 10; i++)
+    if (t2.Tx10ms(in, fr)) {
+      CHECK_EQ(fr[0].data[2], 0x00);
+      CHECK_EQ(fr[1].id, 0x202);
+      CHECK_EQ(fr[1].data[0], 0x00);
+    }
+  // The F-series setting still never sends 0x202.
+  CanLever t3 = MakeLever(LEVER_BMW_GWS);
+  in.run = true;
+  for (int i = 0; i < 100; i++) {
+    int n = t3.Tx10ms(in, fr);
+    CHECK_EQ(n <= 1, true);
+    for (int k = 0; k < n; k++)
+      CHECK(fr[k].id != 0x202);
+  }
+}
+
 void TestLever() {
   TestGwsCapture();
   TestGwsRules();
@@ -514,8 +726,10 @@ void TestLever() {
   TestE65();
   TestJlr();
   TestPkp();
+  TestGwsG();
   // Analog / VCU frame are not CAN levers.
   CHECK(!MakeLever(LEVER_ANALOG).IsCan());
   CHECK(!MakeLever(LEVER_VCU).IsCan());
   CHECK(MakeLever(LEVER_PKP2300).IsCan());
+  CHECK(MakeLever(LEVER_BMW_GWS_G).IsCan());
 }

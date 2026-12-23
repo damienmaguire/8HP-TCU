@@ -66,8 +66,9 @@ static uint8_t PkpMask(uint8_t st) {
 
 // RX ids and default timeouts per type (ms). GWS 90 ms is the EGS record
 // [C]; the others are not documented: 500 ms [I], PKP 300 ms as ZV.
-static const uint16_t rxId[LEVER_COUNT] = {GWS_RX_ID, 0, 0x192, 0x312, 0x0E0, PKP_TPDO1, 0};
-static const uint16_t defTimeout[LEVER_COUNT] = {90, 0, 500, 500, 500, 300, 0};
+static const uint16_t rxId[LEVER_COUNT] = {GWS_RX_ID, 0, 0x192, 0x312, 0x0E0, PKP_TPDO1, 0, GWS_RX_ID};
+// G-series GWS: same 90 ms as the F-series [I]; its own cycle time is not known.
+static const uint16_t defTimeout[LEVER_COUNT] = {90, 0, 500, 500, 500, 300, 0, 90};
 
 // Start with no lever seen and the selector in P.
 CanLever::CanLever()
@@ -84,6 +85,7 @@ void CanLever::Configure(const LeverConfig &c) {
     cfg.type = LEVER_BMW_GWS;
   GwsConfig g = {TimeoutMs(), cfg.debounce};
   gws.Configure(g);
+  gws.SetGSeries(cfg.type == LEVER_BMW_GWS_G); // G-series 0x197 layout
 }
 
 // Lever timeout in use (the type's default when COMM_LEVER_TIMEOUT_MS = 0).
@@ -103,20 +105,20 @@ int CanLever::RxIds(uint32_t ids[2]) const {
 // its own "seen" record, so ask it. Without this the GWS lever always looked
 // "never seen" and the TCU ignored the lever's position.
 bool CanLever::Seen() const {
-  if (cfg.type == LEVER_BMW_GWS)
+  if (IsGws())
     return gws.Seen();
   return seen;
 }
 
 // Lever frames seen and still arriving (no timeout).
 bool CanLever::Valid() const {
-  if (cfg.type == LEVER_BMW_GWS)
+  if (IsGws())
     return gws.Valid();
   return seen && msSinceRx <= TimeoutMs();
 }
 
 // Common lever state P / R / N / D / M.
-uint8_t CanLever::State() const { return cfg.type == LEVER_BMW_GWS ? gws.State() : state; }
+uint8_t CanLever::State() const { return IsGws() ? gws.State() : state; }
 
 // Lever state as a TCU selector (M counts as D).
 uint8_t CanLever::Selector() const {
@@ -129,26 +131,26 @@ uint8_t CanLever::Selector() const {
 }
 
 // One-shot tip up (GWS M+).
-bool CanLever::TipUp() const { return cfg.type == LEVER_BMW_GWS && gws.TipUp(); }
+bool CanLever::TipUp() const { return IsGws() && gws.TipUp(); }
 // One-shot tip down (GWS M-).
-bool CanLever::TipDown() const { return cfg.type == LEVER_BMW_GWS && gws.TipDown(); }
+bool CanLever::TipDown() const { return IsGws() && gws.TipDown(); }
 // Display should flash (a request was refused).
-bool CanLever::Flash() const { return cfg.type == LEVER_BMW_GWS ? gws.Flash() : flashMs > 0; }
+bool CanLever::Flash() const { return IsGws() ? gws.Flash() : flashMs > 0; }
 // Raw lever code of the last frame, for diagnosis.
-uint8_t CanLever::RawMove() const { return cfg.type == LEVER_BMW_GWS ? gws.RawMove() : rawCode; }
+uint8_t CanLever::RawMove() const { return IsGws() ? gws.RawMove() : rawCode; }
 // P button pressed (where the lever has one).
 bool CanLever::PButton() const {
-  if (cfg.type == LEVER_BMW_GWS)
+  if (IsGws())
     return gws.PButton();
   if (cfg.type == LEVER_PKP2300)
     return (prevKeys & PKP_KEY_P) != 0;
   return false;
 }
 // Frames dropped for a bad CRC.
-uint16_t CanLever::CrcErrors() const { return cfg.type == LEVER_BMW_GWS ? gws.CrcErrors() : 0; }
+uint16_t CanLever::CrcErrors() const { return IsGws() ? gws.CrcErrors() : 0; }
 // Frames dropped for a bad or repeated counter.
 uint16_t CanLever::CounterErrors() const {
-  return cfg.type == LEVER_BMW_GWS ? gws.CounterErrors() : cntErr;
+  return IsGws() ? gws.CounterErrors() : cntErr;
 }
 
 /// Take a requested position through the engage gate. N is always allowed;
@@ -168,7 +170,7 @@ void CanLever::Request(uint8_t want, bool engageOk, bool driveOk) {
 
 // Decode one received lever frame; false if it is not this lever's.
 bool CanLever::OnFrame(uint32_t id, const uint8_t *d, uint8_t dlc) {
-  if (cfg.type == LEVER_BMW_GWS)
+  if (IsGws())
     return id == GWS_RX_ID && gws.OnFrame(d, dlc);
   if (!rxId[cfg.type] || id != rxId[cfg.type])
     return false;
@@ -224,7 +226,7 @@ bool CanLever::OnFrame(uint32_t id, const uint8_t *d, uint8_t dlc) {
 
 // Timeout, debounce and the engage gate, every 10 ms.
 void CanLever::Tick10ms(bool engageOk, bool driveOk) {
-  if (cfg.type == LEVER_BMW_GWS) {
+  if (IsGws()) {
     gws.Tick10ms(engageOk, driveOk);
     return;
   }
@@ -282,6 +284,7 @@ int CanLever::Tx10ms(const LeverTxIn &in, CanFrame out[LEVER_MAX_TX]) {
   uint8_t st = State();
   switch (cfg.type) {
   case LEVER_BMW_GWS:
+  case LEVER_BMW_GWS_G:
     if (++txDiv >= 10) { // 100 ms
       txDiv = 0;
       out[n].id = GWS_TX_ID;
@@ -289,6 +292,23 @@ int CanLever::Tx10ms(const LeverTxIn &in, CanFrame out[LEVER_MAX_TX]) {
       gwsDisp.Tick100ms(in.run, st, gws.Flash(), cfg.mSub, cfg.b34, in.gear, out[n].data);
       out[n].data[5] = out[n].data[6] = out[n].data[7] = 0;
       n++;
+      if (cfg.type == LEVER_BMW_GWS_G) {
+        // G-series only: backlight 0x202, DLC 2, together with 0x3FD.
+        // The G lever's LEDs only light for a coded backlight value, so
+        // send 0x0C (level 7) while the display shows a gear. When the
+        // display is "off" (before KL15, or 30 s after KL15 off, byte 2
+        // position bits 5-7 = 0) send 0x00, which is not a coded value,
+        // so the LEDs go off with the display. The F-series lever never
+        // gets 0x202.
+        bool lit = (out[0].data[2] & 0xE0) != 0;
+        out[n].id = GWS_G_BACKLIGHT_ID;
+        out[n].dlc = 2;
+        for (int i = 0; i < 8; i++)
+          out[n].data[i] = 0;
+        out[n].data[0] = lit ? GWS_G_BACKLIGHT_ON : 0x00;
+        out[n].data[1] = 0x00;
+        n++;
+      }
     }
     break;
   case LEVER_JLR_G1: {

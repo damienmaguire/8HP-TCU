@@ -1,0 +1,107 @@
+VERSION "GWS__35UP bench spec v1.0 - derived from swfl_00002a78 / swfl_00007026 (owned hardware, bench use)"
+
+NS_ :
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	BA_DEF_DEF_
+
+BS_:
+
+BU_: GWS BENCH
+
+BO_ 1021 GWS_Display_3FD: 5 BENCH
+ SG_ GWS_3FD_CRC8 : 7|8@0+ (1,0) [0|255] "" GWS
+ SG_ GWS_3FD_AliveCtr : 11|4@0+ (1,0) [0|15] "" GWS
+ SG_ GWS_3FD_ManualGearNum : 15|4@0+ (1,0) [0|15] "" GWS
+ SG_ GWS_3FD_SportFlag : 18|3@0+ (1,0) [0|7] "" GWS
+ SG_ GWS_3FD_Field20 : 20|2@0+ (1,0) [0|3] "" GWS
+ SG_ GWS_3FD_GearDisplay : 23|3@0+ (1,0) [0|7] "" GWS
+ SG_ GWS_3FD_Byte3_CrcOnly : 31|8@0+ (1,0) [0|255] "" GWS
+ SG_ GWS_3FD_Byte4_CrcOnly : 39|8@0+ (1,0) [0|255] "" GWS
+
+BO_ 514 GWS_Backlight_202: 2 BENCH
+ SG_ GWS_202_BacklightCode : 7|8@0+ (1,0) [0|255] "" GWS
+ SG_ GWS_202_Byte1_Unused : 15|8@0+ (1,0) [0|255] "" GWS
+
+BO_ 407 GWS_Lever_197: 4 GWS
+ SG_ GWS_197_CRC8 : 0|8@1+ (1,0) [0|255] "" BENCH
+ SG_ GWS_197_AliveCtr : 8|4@1+ (1,0) [0|15] "" BENCH
+ SG_ GWS_197_LeverPos : 12|4@1+ (1,0) [0|15] "" BENCH
+ SG_ GWS_197_Const16 : 16|2@1+ (1,0) [0|3] "" BENCH
+ SG_ GWS_197_Const18 : 18|2@1+ (1,0) [0|3] "" BENCH
+ SG_ GWS_197_Const20 : 20|4@1+ (1,0) [0|15] "" BENCH
+ SG_ GWS_197_ParkButton : 24|2@1+ (1,0) [0|3] "" BENCH
+ SG_ GWS_197_Const26 : 26|2@1+ (1,0) [0|3] "" BENCH
+ SG_ GWS_197_Const28 : 28|2@1+ (1,0) [0|3] "" BENCH
+ SG_ GWS_197_Const30 : 30|2@1+ (1,0) [0|3] "" BENCH
+
+BO_ 1502 GWS_Event_5DE: 4 GWS
+ SG_ GWS_5DE_Type40 : 0|8@1+ (1,0) [0|255] "" BENCH
+ SG_ GWS_5DE_EventCode : 8|16@1+ (1,0) [0|65535] "" BENCH
+ SG_ GWS_5DE_Active : 24|2@1+ (1,0) [0|3] "" BENCH
+ SG_ GWS_5DE_Field26 : 26|4@1+ (1,0) [0|15] "" BENCH
+ SG_ GWS_5DE_Field30 : 30|2@1+ (1,0) [0|3] "" BENCH
+
+BO_ 1374 GWS_NM_55E: 8 GWS
+
+BO_ 1630 GWS_DiagResp_65E: 8 GWS
+
+BO_ 60 RX_GWS_003C: 8 BENCH
+
+BO_ 928 RX_GWS_03A0: 8 BENCH
+
+BO_ 816 RX_GWS_0330: 8 BENCH
+
+BO_ 808 RX_GWS_0328: 6 BENCH
+
+BO_ 417 RX_GWS_01A1: 5 BENCH
+
+BO_ 915 RX_GWS_0393: 4 BENCH
+
+BO_ 167 RX_GWS_00A7: 7 BENCH
+
+BO_ 183 RX_GWS_00B7: 8 BENCH
+
+CM_ BO_ 1021 "[C] Consumed by GWS (Com RX IPDU 7, DLC 5, E2E callout FUN_0001637E). [C] CRC-8 poly 0x1D init 0 no reflect no xorout over 0x39,0x00,byte1,byte2,byte3,byte4 (byte0 excluded). Bytes 3 and 4 are never read by the application but ARE in the CRC. [X] F11 EGS sends this at 100 ms (F11 captures); ZombieVerter F30_Lever sends byte3=0x00, byte4=SportNum. Receive timeout in firmware 33 x 10 ms [I] after last frame; 100 x 10 ms before the first valid frame [I]. Bit layout is Motorola (big-endian) start-bit notation exactly as in the Com table.";
+CM_ SG_ 1021 GWS_3FD_CRC8 "[C] CRC-8/0x1D, DataID prefix bytes 0x39 0x00, then bytes 1..4. Verified against 2293/2293 F11 frames.";
+CM_ SG_ 1021 GWS_3FD_AliveCtr "[C] 0..14 valid, 15 = invalid. Value must CHANGE: GWS flags the frame invalid if the same counter value is received on more than 3 consecutive frames.";
+CM_ SG_ 1021 GWS_3FD_ManualGearNum "[C] 0 = none, 1..9 accepted, >=10 flagged invalid. [H] manual-mode gear number display (M1..M9). Not driven by F11 captures (always 0 in high nibble). Leave 0 on the bench.";
+CM_ SG_ 1021 GWS_3FD_SportFlag "[C] 0,3,4 = default state (0x5BC4), 1,2 = sport/manual indicator state (0x5BFB) in build 2a78, 5..7 = invalid. [I] 1 = D+sport/M-S indicator, matches ZombieVerter byte2 0x81. Build 7026 differs: 5 additionally selects state 0x5BFB with an extra flag.";
+CM_ SG_ 1021 GWS_3FD_Field20 "[C] 0 -> state 0x5C77, 1 -> state 0x5D8F, 2/3 invalid. [U] meaning. Always 0 in F11 captures.";
+CM_ SG_ 1021 GWS_3FD_GearDisplay "[C] 0 -> 0x56DD (none), 1 -> 0x56E2, 2 -> 0x571A, 3 -> 0x5725, 4 -> 0x5A03, >4 invalid. [X] 1=P(0x20) 2=R(0x40) 3=N(0x60) 4=D(0x80) from F11 and ZombieVerter.";
+CM_ SG_ 1021 GWS_3FD_Byte3_CrcOnly "[C] not read by application, included in CRC. F11 sends 0xFC, ZombieVerter 0x00.";
+CM_ SG_ 1021 GWS_3FD_Byte4_CrcOnly "[C] not read by application, included in CRC. F11 sends 0xFF, ZombieVerter SportNum.";
+CM_ BO_ 514 "[C] Com RX IPDU 5, DLC 2, backlight/dimming. [X] F11 sends 0xFE 0xFF on an event basis (not cyclic); ZombieVerter sends 0xFF/0x00 at 100 ms.";
+CM_ SG_ 514 GWS_202_BacklightCode "[C] raw 0..15 decoded through table 0x9EF4: valid raw codes 7,3,10,5,1,2,8,12 select brightness levels 0..7; every other value (including 0xFE/0xFF) is accepted but decoded to level 8 with status 'invalid/default'. [U] PWM duty per level.";
+CM_ BO_ 407 "[C] TX by GWS, DLC 4 [C]. CRC-8/0x1D with DataID prefix 0x3F 0x00 over bytes 1..3. [U] cycle time of the firmware scheduler (not recovered); [X] F-series GWS in F11 captures sends 0x197 every ~23 ms DLC 4 but with a DIFFERENT byte layout.";
+CM_ SG_ 407 GWS_197_LeverPos "[C] code from state word: 0xE=power-up/not yet valid (state 0x3B20), 0=centre/rest, 1,2,3 = deflection states, 4,5,6 = side-gate states (2a78 only; 7026 collapses 4/5/6 into 6), 0xF=invalid. [H] naming per ZombieVerter F30 (1=Up1/R half 2=Up2/R full 3=Down1/D half; 4,5,6 = side/M-S gate). Confirm on bench by moving the lever.";
+CM_ SG_ 407 GWS_197_ParkButton "[C] derived from two analogue sensor channels: 0 = both released, 1 = both pressed, 2 = channels disagree, 3 = both invalid. [I] 0x6C3A = pressed, 0x6C05 = released, 0x6DC2 = invalid.";
+CM_ BO_ 1502 "[C] event frame built by FUN_000215B4 (byte0 0x40). Re-sent every 5000 ms while a fault is active and once after ~1000 ms when cleared [I: 10 ms task]. DLC [U] - Com covers 4 bytes.";
+CM_ BO_ 1374 "[C] TX pool entry (CanNm-style 0x500+ECU 0x5E heartbeat). Payload not decoded [U]. F-series GWS in F11 captures: 8 bytes every ~641 ms [X].";
+CM_ BO_ 1630 "[C] diagnostic response ID (0x600 + 0x5E). Requests are accepted on 0x6F0..0x6FD. Out of scope for this spec.";
+CM_ BO_ 60 "[C] RX ID and DLC from Com table. Signal meanings [U]; not needed for bench bring-up (not decoded).";
+CM_ BO_ 928 "[C] RX ID and DLC from Com table. Signal meanings [U].";
+CM_ BO_ 816 "[C] RX ID and DLC from Com table. Signal meanings [U].";
+CM_ BO_ 808 "[I] RX ID, DLC 6 from Com table. Signal meanings [U].";
+CM_ BO_ 417 "[I] RX ID, DLC 5 from Com table. Signal meanings [U].";
+CM_ BO_ 915 "[I] RX ID, DLC 4 from Com table. Signal meanings [U].";
+CM_ BO_ 167 "[I] RX ID, DLC 7 from Com table. Signal meanings [U].";
+CM_ BO_ 183 "[I] RX ID, DLC 8 from Com table. Signal meanings [U].";
+
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 1021 100;
+
+VAL_ 1021 GWS_3FD_GearDisplay 0 "None_Off" 1 "P" 2 "R" 3 "N" 4 "D" 5 "Invalid5" 6 "Invalid6" 7 "Invalid7";
+VAL_ 1021 GWS_3FD_SportFlag 0 "Default" 1 "Sport_M_S" 2 "Sport_M_S_b" 3 "Default_b" 4 "Default_c" 5 "Invalid_2a78" 6 "Invalid" 7 "Invalid";
+VAL_ 1021 GWS_3FD_Field20 0 "State_5C77" 1 "State_5D8F" 2 "Invalid" 3 "Invalid";
+VAL_ 1021 GWS_3FD_AliveCtr 15 "Invalid_SNA";
+VAL_ 514 GWS_202_BacklightCode 7 "Level0" 3 "Level1" 10 "Level2" 5 "Level3" 1 "Level4" 2 "Level5" 8 "Level6" 12 "Level7";
+VAL_ 407 GWS_197_LeverPos 14 "PowerUp_NotValid" 0 "Centre" 1 "Pos1" 2 "Pos2" 3 "Pos3" 4 "Gate_Pos4" 5 "Gate_Pos5" 6 "Gate_Pos6" 15 "Invalid_SNA";
+VAL_ 407 GWS_197_ParkButton 0 "Released" 1 "Pressed" 2 "ChannelsDisagree" 3 "Invalid";
+VAL_ 407 GWS_197_AliveCtr 15 "Invalid_SNA";
+VAL_ 1502 GWS_5DE_EventCode 717 "Event_02CD" 467 "Event_01D3" 393 "Event_0189";
+VAL_ 1502 GWS_5DE_Active 0 "Cleared" 1 "Active";

@@ -37,7 +37,7 @@
  *  - TX (display / LEDs) is sent whenever CanTxEnable is on; there is no
  *    separate switch. The BMW GWS 0x3FD shows the gear only while t15
  *    (KL15) is high. Only one node may send a lever's TX id on a bus.
- *    0x202 (BMW backlight) is never sent.
+ *    0x202 (BMW backlight) is only sent for the G-series GWS (type 7).
  *
  * Types (ShifterType ids; 1 = Analog is not a CAN lever):
  *  0 BMW GWS F30 / F11 (gwslever.h), RX 0x197, TX 0x3FD
@@ -48,6 +48,8 @@
  *    0x195, TX RPDO1 0x215 LEDs every 100 ms and NMT start 0x000 while
  *    the keypad is silent
  *  6 VCU frame (the COMM_CMD_ID selector, no lever)
+ *  7 BMW GWS G-series (GWS__35UP), RX 0x197 (G layout), TX 0x3FD and
+ *    0x202 backlight, both every 100 ms
  */
 
 #include "canif.h"
@@ -63,6 +65,7 @@ enum LeverType
    LEVER_JLR_G2 = 4,
    LEVER_PKP2300 = 5,
    LEVER_VCU = 6,
+   LEVER_BMW_GWS_G = 7,
    LEVER_COUNT
 };
 
@@ -91,6 +94,8 @@ public:
    CanLever();
    void Configure(const LeverConfig &c);
    bool IsCan() const { return cfg.type != LEVER_ANALOG && cfg.type != LEVER_VCU; }
+   /// BMW GWS, F-series (0) or G-series (7): both use the GwsLever decoder.
+   bool IsGws() const { return cfg.type == LEVER_BMW_GWS || cfg.type == LEVER_BMW_GWS_G; }
    /// RX ids to register for this lever. Returns the count (<= 2).
    int RxIds(uint32_t ids[2]) const;
    /// One received frame. Returns true if it was this lever's and valid.

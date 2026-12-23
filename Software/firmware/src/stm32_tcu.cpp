@@ -1119,7 +1119,7 @@ static void Ms10Task() {
     in.selector = shifter.Selector();
   in.tipUp = !fromParam && shifter.TipUp();
   in.tipDown = !fromParam && shifter.TipDown();
-  // CAN gear lever (ShifterType 0, 2..5): it owns the selector once its
+  // CAN gear lever (ShifterType 0, 2..5, 7): it owns the selector once its
   // frames have been seen. A new R / D / P is only taken at or below the
   // gear-in output speed and with no TCU fault. If the lever goes quiet
   // the CAN loss rule (COMM_CANLOSS_MODE) applies: hold the last position or go to N.
@@ -1460,6 +1460,9 @@ static void Ms10Task() {
   // is high; with t15 low it sends "all off". Only one node may send
   // these ids on a bus: do not share it with a live EGS, ZombieVerter or
   // DDE emulator that also sends 0x3FD (see README "CAN gear levers").
+  // With ShifterType 7 (BMW G-series GWS) the backlight frame 0x202
+  // (0C 00) goes out with each 0x3FD, because that lever's LEDs stay off
+  // without it.
   if (lever.IsCan() && Param::GetBool(Param::CanTxEnable)) {
     LeverTxIn lt = {Param::GetBool(Param::t15), in.selector, o.gear};
     CanFrame lf[LEVER_MAX_TX];

@@ -54,6 +54,29 @@
  *   P button  any -> P                 (engage gate)
  * The engage gate (output speed at most the gear-in limit) blocks a
  * request; the display flashes for 1 s after a blocked one [I].
+ *
+ * G-series GWS (GWS__35UP, ShifterType 7 BMW_GWS_G; Ian's bench CAN spec,
+ * CAN/GWS_35UP_BENCH_CAN_SPEC.md) uses the same 0x197 id, DLC, CRC and
+ * counter, but a different byte layout [C]:
+ *   B1 4-7  lever position: 0 centre, 1 / 2 / 3 deflection states,
+ *           4 / 5 / 6 side-gate states (build 7026 reports all of them as
+ *           6), 0xE power-up / not yet valid, 0xF invalid
+ *   B2      0xFF constant
+ *   B3 0-1  P button: 0 released, 1 pressed, 2 the two sensor channels
+ *           disagree, 3 invalid (no redundant copies)
+ * The F-series decode above reads the move from B2 and wants three P
+ * button copies, so it cannot read a G lever: the G lever has its own
+ * decode (SetGSeries). What each lever code means physically is only a
+ * HYPOTHESIS by analogy with the F30 lever:
+ *   1 = R half (Up1), 2 = R full (Up2), 3 = D half (Down1) [H]
+ *   4 / 5 / 6 = side / M-S gate [H]
+ * The G lever has no known code for the F-series Down2 (4 on the F
+ * lever). To still reach D, a pull toward D (code 3) while the TCU is in
+ * N is taken as Down2 (N -> D) [H]: from P pull once for N, let the
+ * lever return to the centre, pull again for D. No M+ / M- codes are
+ * known, so in the side gate the lever only enters M; tips must come from
+ * paddles or the 12 V shift inputs. RawMove() shows the raw lever code
+ * (B1 high nibble) in lvMove so the codes can be checked on the bench.
  */
 
 #define GWS_RX_ID 0x197
@@ -62,6 +85,10 @@
 #define GWS_TX_DATAID 0x0039
 #define GWS_RX_XOR 0x53
 #define GWS_TX_XOR 0x70
+// G-series GWS backlight (to the lever), DLC 2. The LEDs only light for
+// the coded values 3, 5, 7, 8, 10 or 12; 0x0C (12) is level 7 [C/I].
+#define GWS_G_BACKLIGHT_ID 0x202
+#define GWS_G_BACKLIGHT_ON 0x0C
 
 enum GwsMove
 {
@@ -102,6 +129,8 @@ class GwsLever
 public:
    GwsLever();
    void Configure(const GwsConfig &c) { cfg = c; }
+   /// true = G-series GWS__35UP layout of 0x197, false (default) = F-series.
+   void SetGSeries(bool g) { gSeries = g; }
    /// A received 0x197. Returns true if it passed DLC, CRC and counter.
    bool OnFrame(const uint8_t *d, uint8_t dlc);
    /** Every 10 ms. engageOk: a new R or P may be taken (output speed at
@@ -134,6 +163,7 @@ private:
    void Take(uint8_t move, bool engageOk, bool driveOk);
 
    GwsConfig cfg;
+   bool gSeries;
    bool seen;
    uint16_t msSinceRx;
    int8_t lastAlive;

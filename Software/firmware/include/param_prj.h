@@ -74,7 +74,7 @@
   PARAM_ENTRY(CAT_SETUP, GearboxType, GBOXTYPES, 0, 6, 0, 9)                   \
   PARAM_ENTRY(CAT_SETUP, SolCurveSet, SOLSETS, 0, 4, 0, 214)                   \
   PARAM_ENTRY(CAT_SETUP, ShiftMode, SHIFTMODES, 0, 2, 0, 127)                  \
-  PARAM_ENTRY(CAT_SETUP, ShifterType, SHIFTERS, 0, 6, 0, 128)                  \
+  PARAM_ENTRY(CAT_SETUP, ShifterType, SHIFTERS, 0, 7, 0, 128)                  \
   PARAM_ENTRY(CAT_SETUP, ShAnaR, "mV", 0, 6600, 1500, 129)                     \
   PARAM_ENTRY(CAT_SETUP, ShAnaN, "mV", 0, 6600, 3000, 130)                     \
   PARAM_ENTRY(CAT_SETUP, ShAnaMin, "mV", 0, 6600, 200, 131)                    \
@@ -496,7 +496,7 @@
 // with the VCU-frame selector as fallback until the lever is seen).
 #define SHIFTERS                                                               \
   "0=BMW_GWS, 1=Analog, 2=BMW_E65, 3=JLR_G1, 4=JLR_G2, 5=PKP2300, "            \
-  "6=VCU_Frame"
+  "6=VCU_Frame, 7=BMW_GWS_G"
 #define LEVERBUSES "0=CAN1, 1=CAN2"
 // CanPeriod: send rate of the mapped CAN frames (as stm32-sine).
 #define CANPERIODS "0=100ms, 1=10ms"

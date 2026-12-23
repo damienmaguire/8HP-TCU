@@ -36,6 +36,7 @@ Connector housing, header, plug and pins are the same as ZombieVerter VCU.
 | 4 `JLR_G2` | JLR rotary knob, second generation. Reads `0x0E0`, sends `0x02C`. | CAN | Ported. Host tests only. Untried on hardware. |
 | 5 `PKP2300` | Blink Marine PKP-2300-SI keypad, CANopen node `0x15`. Reads `0x195`, sends the lamp message `0x215`. | CAN | Ported. The regen, heater and charge display from the VCU port are not included. Untried on hardware. |
 | 6 `VCU_Frame` | No lever. The vehicle controller puts P / R / N / D, and tip up / tip down, in its command frame. | CAN | Placeholder frame. Untried. |
+| 7 `BMW_GWS_G` | BMW G-series GWS (GWS__35UP) gear selector. Reads `0x197` with the G-series byte layout. Sends the lever display on `0x3FD` and the backlight on `0x202` (`0C 00`), which this lever needs before its LEDs light. The lever codes are Ian's hypothesis until checked on the bench. | CAN | In the firmware. Host tests only. **Needs verification** on the bench. |
 
 The 12 V shift-up and shift-down inputs are extra tip buttons. They are not a gear selector, and they work alongside whichever lever you pick.
 

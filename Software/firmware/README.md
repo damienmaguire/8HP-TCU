@@ -577,7 +577,55 @@ does what it means (park display when not running).
 Do not run the TCU (`CanTxEnable = 1`, a CAN lever selected) on a bus with a live EGS, a ZombieVerter
 running its shifter class (e.g. `F30_Lever`), or the DDE / EGS emulator:
 two senders mean counter and CRC clashes on the lever display. 0x202
-(BMW backlight / dimming) is never sent: it belongs to the body side.
+(BMW backlight / dimming) is never sent for these levers: it belongs to the
+body side. The exception is the G-series GWS (setting 7), see below.
+
+**BMW G-series gear selector (`ShifterType = 7`, `BMW_GWS_G`).** For the
+G-series GWS (GWS__35UP: G11 / G12 part 6825606, G30 / G31 / G32 part
+7947692). Added from Ian's bench CAN reverse engineering of the lever
+firmware; see `CAN/GWS_35UP_BENCH_CAN_SPEC.md` and `CAN/bmw_gws_35up.dbc`.
+**Needs verification:** not tried on hardware yet. Setting 0 (`BMW_GWS`, F30 / F11) is unchanged.
+
+The G lever sends the same `0x197` (DLC 4) with the same CRC and counter as
+the F lever, but the bytes are laid out differently:
+
+| | F-series (0 `BMW_GWS`) | G-series (7 `BMW_GWS_G`) |
+|---|---|---|
+| Byte 1 high nibble | absolute lever zone (not used) | lever position code |
+| Byte 2 | high nibble = move, low nibble 0xF / 0xE | always 0xFF |
+| Byte 3 | P button, three copies that must agree | 0xFC + P button in bits 0-1: 0 released, 1 pressed, 2 channels disagree, 3 invalid |
+
+The display frame `0x3FD` is the same as for the F lever and is sent the same
+way (every 100 ms while `CanTxEnable = 1`, gear shown only while `t15` is
+high). The G lever also needs the backlight frame `0x202`: its LEDs only
+light when byte 0 is one of the coded values 3, 5, 7, 8, 10 or 12. With
+setting 7 the TCU sends `0x202` `0C 00` together with every `0x3FD`; when the
+display is "off" (before KL15, or 30 s after KL15 off) it sends `00 00`
+instead. No other setting sends `0x202`.
+
+Lever codes (byte 1 high nibble). The codes themselves are confirmed in the
+lever firmware; what each one means physically is Ian's **hypothesis**, by
+analogy with the F30 lever, and must be checked on the bench:
+
+| Code | Meaning | TCU action (hypothesis) |
+|---|---|---|
+| 0 | centre | none; leaves M back to D |
+| 1 | R half [H] | as F Up1: P / D / M -> N |
+| 2 | R full [H] | as F Up2: -> R (engage gate) |
+| 3 | D half [H] | as F Down1: P / R -> N; from N -> D [H] |
+| 4, 5, 6 | side / M-S gate [H] (build 7026 reports all three as 6) | D -> M |
+| 0xE | power-up, not yet valid | ignored |
+| 0xF | invalid | ignored |
+
+The G lever has no known code for the F lever's Down2 (which selects D). So
+from N, a pull toward D (code 3) is taken as the move to D. From P that
+means: pull once for N, let the lever return to the centre, pull again for D.
+No M+ / M- codes are known for the G lever, so in the side gate the lever
+only switches to M; gear tips then need paddles or the 12 V shift inputs.
+`lvMove` shows the raw lever code, so you can move the lever through each
+position and write down the codes. As with the other CAN levers, once the
+lever has been seen it sets P / R / N / D even with `CmdSource = Param`.
+
 
 `CmdSource = Param` takes the selector, gear, torque and motor speed from
 the `SelectorSet`, `GearSet`, `TorqueSet` and `MotorRpmSet` parameters for
@@ -1136,7 +1184,7 @@ Park modes by gearbox variant.
 | `ManualGear` | 0 = Selector, 1 = P, 2 = R, 3 = N, 4..11 = 1st..8th | 0 | Manual mode only: picks P / R / N or a gear in D instead of the selector. Gear-in from N follows the same rule as D (1st when slow, a gear for the speed when moving, R only at a standstill), then the TCU steps one gear at a time, each step inside `ManMinRpm` / `ManMaxRpm` (it waits rather than force a step), with the engage output-speed limit, `TopGear`, the CAN-loss rules and the interlock unchanged. Tips are ignored while a gear is picked. |
 | `DriveMode` | 0 = Normal, 1 = Sport, 2 = Track, 3 = NormalOEM | 0 | See "Drive modes" below. On the 330e Normal is the EV (`_EL`) set and NormalOEM the plain Normal set. |
 | `EcuType` | 0 = None/VCU | 0 | Placeholder: which CAN1 protocol (`canif.cpp`). OEM engine ECUs will be added later. |
-| `ShifterType` | 0 = BMW_GWS, 1 = Analog, 2 = BMW_E65, 3 = JLR_G1, 4 = JLR_G2, 5 = PKP2300, 6 = VCU_Frame | 0 | CAN gear levers: see "CAN gear levers". Until a lever's own frames are seen (and always with 6 = VCU_Frame) the placeholder VCU frame is used: selector in byte 0 and tips in byte 6 of the 0x300 frame. Analog **placeholder mapping**: `park_in` high = P; `notpark_in` high = R/N/D from `ana_in` (below `ShAnaR` = R, below `ShAnaN` = N, else D); both or neither high, or `ana_in` outside `ShAnaMin..Max` = N plus a `SHIFTER` fault; `din1` = tip up, `din2` = tip down. Inputs must be stable for 20 ms. |
+| `ShifterType` | 0 = BMW_GWS, 1 = Analog, 2 = BMW_E65, 3 = JLR_G1, 4 = JLR_G2, 5 = PKP2300, 6 = VCU_Frame, 7 = BMW_GWS_G | 0 | CAN gear levers: see "CAN gear levers". Until a lever's own frames are seen (and always with 6 = VCU_Frame) the placeholder VCU frame is used: selector in byte 0 and tips in byte 6 of the 0x300 frame. Analog **placeholder mapping**: `park_in` high = P; `notpark_in` high = R/N/D from `ana_in` (below `ShAnaR` = R, below `ShAnaN` = N, else D); both or neither high, or `ana_in` outside `ShAnaMin..Max` = N plus a `SHIFTER` fault; `din1` = tip up, `din2` = tip down. Inputs must be stable for 20 ms. |
 | `ShiftMode` (replaces `GearSelMode`) | 0 = Auto, 1 = Manual, 2 = VCU | 0 | Auto: TCU shifts on `AutoUpRpm` / `AutoDownRpm`. Manual: one gear per tip; a tip down is refused if the lower gear would put the input above `ManMaxRpm`, a tip up if the higher gear would put it below `ManMinRpm`; the lugging downshift (`AutoDownRpm`) still happens on its own; interlock, `TopGear` and CAN-loss rules are unchanged. VCU: the gear request in byte 1 of the CAN frame (the old default). Tips (shifter or the 12 V up / down inputs, debounced over `Tip12Deb`, one gear per press) act in Manual, and in Auto only with `TipOverride` > 0: a tip shifts one gear and Auto stays off for that many ms. Never in VCU mode. |
 
 ### Drive modes

@@ -26,7 +26,7 @@
 
 // Start in P with no frame seen.
 GwsLever::GwsLever()
-    : cfg{90, 2}, seen(false), msSinceRx(0xFFFF), lastAlive(-1), stuck(0),
+    : cfg{90, 2}, gSeries(false), seen(false), msSinceRx(0xFFFF), lastAlive(-1), stuck(0),
       rawMove(0), pendMove(0), pendCount(0), takenMove(0), pRaw(false),
       pStable(false), pEdge(false), pCount(0), state(GWS_P), tipUp(false), tipDown(false),
       flashMs(0), crcErr(0), cntErr(0), dlcErr(0) {}
@@ -74,9 +74,18 @@ bool GwsLever::OnFrame(const uint8_t *d, uint8_t dlc) {
   } else {
     lastAlive = (int8_t)alive;
   }
-  rawMove = d[2] >> 4; // mask the S button / drive logic low nibble
-  uint8_t p0 = d[3] & 3, p1 = (d[3] >> 2) & 3, p2 = (d[3] >> 4) & 3;
-  pRaw = p0 == 1 && p1 == 1 && p2 == 1;
+  if (gSeries) {
+    // G-series layout: the lever code is in B1 high nibble, kept raw so
+    // lvMove shows exactly what the lever sent (0xE power-up, 0xF invalid).
+    rawMove = d[1] >> 4;
+    // P button in B3 bits 0-1: only 1 = pressed counts; 2 (the two
+    // channels disagree) and 3 (invalid) are not a press.
+    pRaw = (d[3] & 3) == 1;
+  } else {
+    rawMove = d[2] >> 4; // mask the S button / drive logic low nibble
+    uint8_t p0 = d[3] & 3, p1 = (d[3] >> 2) & 3, p2 = (d[3] >> 4) & 3;
+    pRaw = p0 == 1 && p1 == 1 && p2 == 1;
+  }
   // Debounce on frames, not time.
   if (rawMove == pendMove) {
     if (pendCount < 255)
@@ -100,6 +109,26 @@ bool GwsLever::OnFrame(const uint8_t *d, uint8_t dlc) {
 void GwsLever::Take(uint8_t move, bool engageOk, bool driveOk) {
   uint8_t want = state;
   bool gated = false;
+  if (gSeries) {
+    // G-series lever codes -> the F-series moves the table below uses.
+    // HYPOTHESIS (Ian's spec, by analogy with the F30 lever): confirm on
+    // the bench with lvMove.
+    switch (move) {
+    case 1: move = GWS_UP1; break;   // R half [H]
+    case 2: move = GWS_UP2; break;   // R full [H]
+    case 3:
+      // D half [H]. No Down2 code is known for the G lever, so from N a
+      // pull toward D is taken as Down2 and selects D [H].
+      move = state == GWS_N ? GWS_DOWN2 : GWS_DOWN1;
+      break;
+    case 4:
+    case 5:
+    case 6:
+      move = GWS_GATE; break;       // side / M-S gate [H]
+    default:
+      return; // 0xE power-up / not yet valid, 0xF invalid, other: ignore
+    }
+  }
   switch (move) {
   case GWS_UP1:
     if (state == GWS_P || state == GWS_D || state == GWS_M)
