@@ -99,6 +99,15 @@ int CanLever::RxIds(uint32_t ids[2]) const {
   return 1;
 }
 
+// At least one good frame seen. The BMW GWS decodes its own frames and keeps
+// its own "seen" record, so ask it. Without this the GWS lever always looked
+// "never seen" and the TCU ignored the lever's position.
+bool CanLever::Seen() const {
+  if (cfg.type == LEVER_BMW_GWS)
+    return gws.Seen();
+  return seen;
+}
+
 // Lever frames seen and still arriving (no timeout).
 bool CanLever::Valid() const {
   if (cfg.type == LEVER_BMW_GWS)

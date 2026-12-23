@@ -103,7 +103,11 @@ public:
    /// Every 10 ms: frames to send now (the lever keeps its own rate).
    int Tx10ms(const LeverTxIn &in, CanFrame out[LEVER_MAX_TX]);
 
-   bool Seen() const { return seen; }
+   /// A good frame from this lever has been received at least once (it stays
+   /// true after the lever goes quiet; Valid() is the "still arriving" test).
+   /// The GWS lever keeps its own record inside `gws`, so ask that one: the
+   /// generic `seen` flag here is only set for the other lever types.
+   bool Seen() const;
    bool Valid() const;
    uint8_t State() const;      // GwsState
    uint8_t Selector() const;   // SEL_*

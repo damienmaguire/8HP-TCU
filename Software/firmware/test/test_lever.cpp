@@ -247,6 +247,56 @@ static void Feed(CanLever &l, uint32_t id, const uint8_t *d, uint8_t dlc, int n,
   }
 }
 
+// The BMW GWS lever through CanLever: Seen() / Valid() / Selector() must
+// follow the 0x197 frames (Seen() once did not, so the TCU never took the
+// lever's position).
+static void TestGwsSeenValid() {
+  CanLever l = MakeLever(LEVER_BMW_GWS);
+  uint8_t d[4];
+  // Nothing received yet: not seen, not valid, resting in P.
+  CHECK(!l.Seen());
+  CHECK(!l.Valid());
+  CHECK_EQ(l.Selector(), SEL_P);
+  // A frame with another id, or a bad CRC, does not count as seen.
+  Gws197(0, 0x0E, 0, d);
+  CHECK(!l.OnFrame(0x198, d, 4));
+  CHECK(!l.Seen());
+  d[0] ^= 0x55;
+  CHECK(!l.OnFrame(GWS_RX_ID, d, 4));
+  CHECK(!l.Seen());
+  CHECK(!l.Valid());
+  // First good frame (F30 lever at rest in the centre): seen and valid.
+  Gws197(0, 0x0E, 0, d);
+  CHECK(l.OnFrame(GWS_RX_ID, d, 4));
+  l.Tick10ms(true);
+  CHECK(l.Seen());
+  CHECK(l.Valid());
+  CHECK_EQ(l.Selector(), SEL_P);
+  // Lever pushed one step (Up1): P -> N. Counter 1, 2, 3 ...
+  for (int i = 1; i <= 3; i++) {
+    Gws197(i, 0x1E, 0, d);
+    CHECK(l.OnFrame(GWS_RX_ID, d, 4));
+    l.Tick10ms(true);
+  }
+  CHECK(l.Seen());
+  CHECK(l.Valid());
+  CHECK_EQ(l.Selector(), SEL_N);
+  CHECK_EQ(l.State(), GWS_N);
+  // Lever goes quiet: after the 90 ms timeout it is still "seen" but no
+  // longer valid, and it keeps the last position.
+  for (int i = 0; i < 12; i++)
+    l.Tick10ms(true);
+  CHECK(l.Seen());
+  CHECK(!l.Valid());
+  CHECK_EQ(l.Selector(), SEL_N);
+  // Other lever types still use their own flag: E65 starts unseen.
+  CanLever e = MakeLever(LEVER_BMW_E65);
+  CHECK(!e.Seen());
+  const uint8_t rest[3] = {0x6A, 0x00, 0x80};
+  CHECK(e.OnFrame(0x192, rest, 3));
+  CHECK(e.Seen());
+}
+
 static void TestE65() {
   CanLever l = MakeLever(LEVER_BMW_E65);
   uint32_t ids[2];
@@ -460,6 +510,7 @@ void TestLever() {
   TestGwsRules();
   TestDriveGate();
   TestGwsDisplay();
+  TestGwsSeenValid();
   TestE65();
   TestJlr();
   TestPkp();

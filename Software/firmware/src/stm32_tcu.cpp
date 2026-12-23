@@ -1123,6 +1123,12 @@ static void Ms10Task() {
   // frames have been seen. A new R / D / P is only taken at or below the
   // gear-in output speed and with no TCU fault. If the lever goes quiet
   // the CAN loss rule (COMM_CANLOSS_MODE) applies: hold the last position or go to N.
+  // In plain words: a CAN lever that is really connected always works, even
+  // with CmdSource = Param (bench mode). CmdSource = Param still supplies
+  // the motor speed, torque and gear request from the parameters (and the
+  // "no VCU" CAN loss rules stay off), but the selector (P / R / N / D) and
+  // the M+ / M- taps come from the lever as soon as its frames have been
+  // seen. Until then (no lever connected) SelectorSet is used as before.
   if (lever.IsCan()) {
     while (leverTail != leverHead) {
       const LeverRxBuf &b = leverBuf[leverTail];
@@ -1136,7 +1142,7 @@ static void Ms10Task() {
                     tcu.Out().mode != TCU_SAFE;
     bool driveOk = tcu.Out().mode != TCU_SAFE;
     lever.Tick10ms(engageOk, driveOk);
-    if (!fromParam && lever.Seen()) {
+    if (lever.Seen()) {
       if (lever.Valid()) {
         in.selector = lever.Selector();
         in.tipUp = in.tipUp || lever.TipUp();

@@ -581,7 +581,12 @@ two senders mean counter and CRC clashes on the lever display. 0x202
 
 `CmdSource = Param` takes the selector, gear, torque and motor speed from
 the `SelectorSet`, `GearSet`, `TorqueSet` and `MotorRpmSet` parameters for
-bench work without a VCU.
+bench work without a VCU. A CAN gear lever still works in this mode: once
+its frames have been seen (`lvState` / `lvMove` react), the lever sets the
+selector (P / R / N / D) and the M+ / M- taps, and `SelectorSet` is ignored.
+`GearSet`, `TorqueSet` and `MotorRpmSet` still apply, and there is no CAN
+timeout error. With no lever connected, `SelectorSet` is used. If the lever
+goes quiet, the CAN loss rule holds its last position.
 
 ## Shift logic changes (13 Dec 2026)
 

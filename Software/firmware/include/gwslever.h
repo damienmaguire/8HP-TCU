@@ -110,6 +110,8 @@ public:
    void Tick10ms(bool engageOk, bool driveOk);
    /// Same gate for R, D and P.
    void Tick10ms(bool engageOk) { Tick10ms(engageOk, engageOk); }
+   /// At least one good 0x197 has been received (stays true after a timeout).
+   bool Seen() const { return seen; }
    bool Valid() const { return seen && msSinceRx <= cfg.timeoutMs; }
    uint8_t State() const { return state; }
    /// Selector for the TCU (SEL_P / R / N / D; M = D).
