@@ -13,20 +13,25 @@ id,dir,bus,period_ms,start_bit,length_bits,byte_order,factor,offset,unit,invalid
 0x518,TX,both,642,56,8,-,1,0,node,-,BMW NM frame (0x500+node); byte7=0x18 (EGS node address),CONFIRMED
 0x598,TX,both,1000,0,64,-,1,0,-,-,"EGS service channel (0x580+0x18): 1Hz status '13 ff 01 18 ..' while KL15 on",CONFIRMED
 0x598,TX,PT-CAN2,event,0,64,-,1,0,-,-,"EWS4 immobiliser CHALLENGE burst (ext-ISO-TP 82 10 11 | opcode 0x10 + 16-byte nonce) at KL15-on; EGS is challenger of DDE",CONFIRMED
-0x0A0,TX,PT-CAN2,10,0,8,-,1,0,-,-,E2E CRC8 K=0xCC bytes1..7 (EGS-candidate node),ANALYSIS
+0x0A0,TX,PT-CAN2,10,0,8,-,1,0,-,-,E2E CRC8 K=0xCC bytes1..7 (EGS -> engine ECU),ANALYSIS
+0x0A0,TX,PT-CAN2,10,32,12,-,0.5,-1023.5,Nm,0xFFF,max engine torque allowed by the EGS,ANALYSIS
 0x0A0,TX,PT-CAN2,10,16,8,-,1,0,enum,-,gear-dependent byte2: 0x10=P 0x13=R 0xFD=D,ANALYSIS
-0x0A6,TX,PT-CAN2,10,0,8,-,1,0,-,-,E2E CRC8 K=0xC5 bytes1..7; gear-dependent payload (EGS-candidate),ANALYSIS
-0x0A7,TX,PT-CAN2,10,0,8,-,1,0,-,-,E2E CRC8 K=0x23 bytes1..6 (EGS-candidate),ANALYSIS
-0x0A7,TX,PT-CAN2,10,16,8,-,1,-40,degC,-,ATF/oil temperature candidate byte2 (r=+0.84 vs warm-up time; ~84->101 C if offset -40),HYPOTHESIS
-0x0A7,TX,PT-CAN2,10,40,8,-,1,0,enum,-,gear-dependent byte5: 0x7D=P 0x7F=R 0x80=D,ANALYSIS
-0x0B0,TX,PT-CAN2,10,0,8,-,1,0,-,-,E2E CRC8 K=0x65 bytes1..7 (EGS-candidate),ANALYSIS
-0x0B0,TX,PT-CAN2,10,24,16,-,1,0,-,-,"byte3:4 gear-dependent (0x3F/0xDF/0xFF); r=-0.91 vs turbine speed",ANALYSIS
+0x0A6,RX,PT-CAN2,10,0,8,-,1,0,-,-,E2E CRC8 K=0xC5 bytes1..7; sent by the engine ECU on an N55 (not checked on N47),ANALYSIS
+0x0A7,RX,PT-CAN2,10,0,8,-,1,0,-,-,E2E CRC8 K=0x23 bytes1..6; sent by the engine ECU on an N55 (not checked on N47),ANALYSIS
+0x0A7,RX,PT-CAN2,10,16,8,-,1,0,-,-,byte2 tracks warm-up (r=+0.84); probably not ATF temperature since the engine ECU sends the frame,HYPOTHESIS
+0x0A7,RX,PT-CAN2,10,40,8,-,1,0,enum,-,gear-dependent byte5: 0x7D=P 0x7F=R 0x80=D,ANALYSIS
+0x0B0,TX,PT-CAN2,10,0,8,-,1,0,-,-,E2E CRC8 K=0x65 bytes1..7 (EGS -> engine ECU torque request),ANALYSIS
+0x0B0,TX,PT-CAN2,10,12,12,-,0.5,-1023.5,Nm,0xFFF,torque request slow path (air),ANALYSIS
+0x0B0,TX,PT-CAN2,10,24,12,-,0.5,-1023.5,Nm,0xFFF,torque request fast path (ignition),ANALYSIS
+0x0B0,TX,PT-CAN2,10,36,12,-,0.5,-1023.5,Nm,0xFFF,"gearbox absorbing torque (log: 2 Nm in P, 17..25 Nm in D)",ANALYSIS
+0x0B0,TX,PT-CAN2,10,48,4,-,1,0,enum,-,"request type: 0 none, 2/8/9 reduce, 1/7 increase (7/8/9 seen on the N55 receiver side)",ANALYSIS
+0x0B0,TX,PT-CAN2,10,52,12,-,2.5,0,rpm,0xFFF,target engine speed,ANALYSIS
 0x0F8,TX,PT-CAN2,20,0,24,-,1,0,-,-,value ~= engine rpm x1.6 (EGS-or-DDE; unproven),HYPOTHESIS
 0x137,TX,PT-CAN2,10,0,16,-,1,0,-,-,bus2-only 10ms 2-byte frame (EGS-candidate; not decoded),HYPOTHESIS
 0x145,TX,PT-CAN2,10,0,8,-,1,0,-,-,E2E CRC8 K=0x0C; bus2-only (EGS-candidate; not decoded),HYPOTHESIS
 0x1BA,TX,PT-CAN2,100,0,64,-,1,0,-,-,bus2-only 100ms frame appearing with EGS set (not decoded),HYPOTHESIS
 # -- not isolated in these logs (P/R/D creep only; no up/down shifts, no kickdown) --
-TORQUE_REQ,TX,PT-CAN2,NA,NA,NA,-,NA,NA,Nm,-,"EGS->DDE torque-reduction/intervention request during shifts: NOT exercised in logs",HYPOTHESIS
+TORQUE_REQ,TX,PT-CAN2,NA,NA,NA,-,NA,NA,Nm,-,"EGS->DDE torque request during shifts: see 0x0B0; NOT exercised in logs",ANALYSIS
 SHIFT_STATUS,TX,PT-CAN2,NA,NA,NA,-,NA,NA,enum,-,"actual-vs-target gear / shift-in-progress / clutch-lockup: NOT isolated (no multi-gear drive)",HYPOTHESIS
 # ============ (b) CONTROLLER MUST RECEIVE (vehicle->EGS) ============
 0x0A5,RX,both,"10(b2)/20(b3)",0,8,-,1,0,-,-,E2E CRC8 K=0x6A (engine torque/speed frame from DDE),CONFIRMED
