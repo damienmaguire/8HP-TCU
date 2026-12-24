@@ -5,10 +5,10 @@ id,direction,on_bus2_ptcan2,on_bus3_ptcan,period_ms,len,e2e,signals_validated,so
 0x518,EGS TX (NM),yes (identical),yes (identical),642,8,none,"NM frame, node byte d7=0x18; d4..5 44 2f -> b0 30",EGS,"BMW NM 0x500+addr; EGS diag addr 0x18 answers on 0x618",high
 0x598,EGS TX (service channel 0x580+0x18),yes,yes,1000 (KL15 only) + one burst,8,none,"'13 ff 01 18 ff..' 1 s while KL15 on; at KL15-on a PT-CAN2-only 3-frame burst '82 10 11 10 <16 random bytes>' answered by DDE 0x592 on PT-CAN2",EGS,"0x580+0x18 pattern; burst payload random every wake (see EWS section)",high (sender) / medium (meaning)
 0x618,EGS TX (diag response),no,yes,on request,8,none,UDS responses from addr 0x18,EGS,"only on bus 3; tester flow control 0x6F0 for 0x18 only on bus 3",high
-0x0A0,unknown (EGS TX candidate),yes,no,10,8,"K=0xCC span b1..b7 ctr","d2 10/13/FD P/R/D","EGS or other PT-CAN2 node","gear-dependent; bus-2-only; bench log was PT-CAN-side so its absence there is not proof",low
-0x0A6,unknown (EGS TX candidate),yes,no,10,8,"K=0xC5 span b1..b7 ctr",gear-dependent bytes,"EGS or other PT-CAN2 node","as 0x0A0",low
-0x0A7,unknown (EGS TX candidate),yes,no,10,7,"K=0x23 span b1..b6 ctr","d5 7D/7F/80 P/R/D","EGS or other PT-CAN2 node","as 0x0A0",low
-0x0B0,unknown (EGS TX candidate),yes,no,10,8,"K=0x65 span b1..b7 ctr","d4 3F/DF/FF, d5 80/82/82 P/R/D; b3..4 vs turbine r -0.91","EGS or other PT-CAN2 node","as 0x0A0",low
+0x0A0,EGS TX,yes,no,10,8,"K=0xCC span b1..b7 ctr","max engine torque allowed bits32..43/2-1023.5, 0xFFF = no value; d2 10/13/FD P/R/D",EGS (likely),"8HP45 EGS firmware and N55 engine ECU firmware (static analysis); bus-2-only; no EGS-alone log",medium
+0x0A6,EGS RX (available),yes,no,10,8,"K=0xC5 span b1..b7 ctr",gear-dependent bytes,engine ECU (likely),"N55 MEVD17.2 transmits it (emulated ECU); not checked on N47 DDE",medium
+0x0A7,EGS RX (available),yes,no,10,7,"K=0x23 span b1..b6 ctr","d5 7D/7F/80 P/R/D",engine ECU (likely),"as 0x0A6",medium
+0x0B0,EGS TX,yes,no,10,8,"K=0x65 span b1..b7 ctr","torque request to engine ECU: slow path bits12..23, fast path bits24..35 (absolute target), absorbing torque bits36..47, all /2-1023.5; type bits48..51 (0 none, 2/8/9 reduce, 1 increase air and ignition, 7 increase air only); target rpm bits52..63 x2.5; 0xFFF = no value; d4 3F/DF/FF, d5 80/82/82 P/R/D = 2/23/24 Nm absorbing; b3..4 vs turbine r -0.91",EGS (likely),"as 0x0A0; request also exercised by CAN on an emulated N55 MEVD17.2; no real request in these logs",medium
 0x0F8,unknown,yes,no,20,3,none,"value = rpm x1.6","DDE or EGS","bus-2-only",low
 0x2B1,unknown,yes,no,100,3,none,not decoded,unknown PT-CAN2 node,"bus-2-only; not checked for gear dependence",low
 0x335,not EGS,yes,no,1000 (ign only),8,none,"fuel pump status (public DTC text: 'fuel pump status 0x335, transmitter EKP')",EKPS,"bus-2-only; EKPS NM 0x517 also bus-2-only",medium
