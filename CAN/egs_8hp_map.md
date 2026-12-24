@@ -31,16 +31,24 @@
 | 0x518 | yes | yes | 642 ms / 8 | none | NM, d7 = 0x18 | CONFIRMED |
 | 0x598 | yes | yes | 1 s while KL15 on / 8 | none | `13 ff 01 18 ff…`, plus the EWS burst (§5, PT-CAN2 only) | CONFIRMED sender |
 | 0x618 | – | yes | on request | – | UDS | CONFIRMED |
-| 0x0A0 / 0A6 / 0A7 / 0B0 | yes | no | 10 ms / 8,8,7,8 | K CC / C5 / 23 (b1..b6) / 65, ctr | Gear-dependent bytes (see the csv). 0x0B0 b3..4 vs turbine r −0.91 | Owner unproven: EGS or another PT-CAN2 node |
+| 0x0B0 | yes | no | 10 ms / 8 | K 0x65, b1..b7, ctr | Torque request to the engine ECU, see below. b3..4 vs turbine r −0.91 | LIKELY EGS |
+| 0x0A0 | yes | no | 10 ms / 8 | K 0xCC, b1..b7, ctr | Bits 32..43 = max engine torque allowed, same scale as 0x0B0. d2 is gear-dependent (see the csv) | LIKELY EGS |
 | 0x0F8, 0x2B1, 0x145 | yes | no | 20 / 100 / 10 ms | 0x145 K 0x0C | 0x0F8 = rpm×1.6 | Owner unproven |
 
+**0x0B0 torque request (EGS → engine ECU).** Torque fields: Nm = raw × 0.5 − 1023.5, `0xFFF` = no value. Same layout the firmware used up to 8535b28.
+- Bits 12..23: slow path (air). Bits 24..35: fast path (ignition), an absolute target, not an amount to subtract.
+- Bits 36..47: gearbox absorbing torque. The P/R/D bytes in the csv decode to 2 / 23 / 24 Nm.
+- Bits 48..51: type. 0 none, 2 reduce, 1 increase (air and ignition). A petrol MEVD17.2 (N55) also accepts 8 and 9 as reduce and 7 as increase (air only).
+- Bits 52..63: target engine speed, × 2.5 rpm.
+
 **Not EGS:**
+- 0x0A6 (K 0xC5, b1..b7) and 0x0A7 (K 0x23, b1..b6) are likely engine ECU frames. Seen as 10 ms transmit frames of an emulated N55 MEVD17.2 (DLC 8 and 7); not checked on the N47 DDE.
 - 0x335 is the fuel-pump status from the EKPS (DTC hint; bus 2 only, like EKPS NM 0x517).
 - 0x1B3 is a FlexRay→PT-CAN copy of vehicle FR 0x61 (100 % content match, +9 ms).
 
 **Missing EGS outputs.** Shifts and torque intervention were not isolated. The drive only covered P/R/D at creep (no gear 2+, no kickdown), so these were never exercised:
 - actual vs target gear in D;
-- the torque-reduction request to the DDE;
+- 0x0B0 with a real torque request;
 - oil temperature.
 
 **Timing note.** 0x1AF and 0x3FD run from file start (KL R, before KL15) until log end. The EGS kept transmitting after its NM 0x518 stopped at 79.5 s. So the NM stop is not EGS sleep.
@@ -51,6 +59,7 @@ Passive logs cannot prove what the EGS consumes. They only show what is present 
 | Source | IDs (bus, rate, E2E) | Consumed? |
 |---|---|---|
 | DDE | 0x0A5 rpm/torque (b2 100 Hz, b3 50 Hz, K 6A). 0x0D9 pedal (b2 100 Hz, b3 50 Hz, K D7). 0x08F (K 3C). 0x0DC (b3, K 0F). 0x3F9 (1 s, both). 0x397 (60 ms, both) | HINT: EGS DTC CF1511 names 0x397 from DME/DDE; CF1601 names 0x0A5 (shown for a DCT receiver). The F10 bench confirms the DDE sends all six |
+| Engine ECU (likely) | 0x0A6 (b2 100 Hz, K C5). 0x0A7 (b2 100 Hz, K 23) | not shown |
 | DSC / ICM (FlexRay→PT-CAN copies) | 0x1A1 speed (both, 20 ms, K 0F). 0x254 wheels, 0x0EF brake torque (K CA), 0x173 brake (K 5E), 0x199/19A/19F/302 accel/yaw/steer (PT-CAN only) | HINT: EGS DTCs CF16C1/CF16D1 (DSC) and CF18D1/CF18E1 (ICM) name group messages, not IDs |
 | GWS | 0x197 lever (both, 30 ms, K 53, b1..b3) | HINT CF17B1, plus data: the lever moves about 100 ms before the gear changes |
 | BDC/CAS/FEM | 0x12F terminal (both, 100 ms, K B1). 0x3A0 (both, 5 s) | Data: the EGS EWS burst follows the 0x12F KL15 edge by 0.16 s |
@@ -68,9 +77,9 @@ Practical reading: to run the 8HP standalone, the minimum plausible set to emula
 This list is a hypothesis to test, not proven.
 
 ## 4. E2E (all CRC8 poly 0x1D, init 0, final xor K; counter = d1 low nibble, 0..14)
-EGS: 0x1AF K 0x43 (b1..b7), 0x3FD K 0x70 (b1..b4).
-Inputs: 0x0A5 6A, 0x0D9 D7, 0x08F 3C, 0x0DC 0F, 0x1A1 0F, 0x0EF CA, 0x173 5E, 0x12F B1, 0x197 53.
-Unproven PT-CAN2 IDs: 0x0A0 CC, 0x0A6 C5, 0x0A7 23 (b1..b6), 0x0B0 65, 0x145 0C.
+EGS: 0x1AF K 0x43 (b1..b7), 0x3FD K 0x70 (b1..b4). Likely EGS: 0x0A0 CC, 0x0B0 65.
+Inputs: 0x0A5 6A, 0x0D9 D7, 0x08F 3C, 0x0DC 0F, 0x1A1 0F, 0x0EF CA, 0x173 5E, 0x12F B1, 0x197 53. Likely engine ECU: 0x0A6 C5, 0x0A7 23 (b1..b6).
+Unproven PT-CAN2 IDs: 0x145 0C.
 
 ## 5. EWS / immobiliser: evidence vs hearsay
 
@@ -118,7 +127,7 @@ At ignition-on we see two paired exchanges on the BMW service channel (ID = 0x58
 
 | # | Test | What it answers |
 |---|---|---|
-| 1 | EGS-alone bench (12 V, KL15 wire, both buses logged) | The true EGS TX list per bus, including whether 0x0A0/0A6/0A7/0B0/0F8/2B1/145 are EGS. Shows what it sends with no DDE answer to 0x598 |
+| 1 | EGS-alone bench (12 V, KL15 wire, both buses logged) | The true EGS TX list per bus. Checks 0x0A0/0B0 (EGS) and 0x0A6/0A7 (engine ECU) on the N47, and whether 0x0F8/2B1/145 are EGS. Shows what it sends with no DDE answer to 0x598 |
 | 2 | DDE-alone bench with **both** buses | The DDE's PT-CAN2 TX set (the existing bench was PT-CAN side only) |
 | 3 | Car, DDE PT-CAN2 pair disconnected | Does the EGS still engage gears without the 0x592 answer? Which DTCs are set? |
 | 4 | GWS unplugged | Which EGS messages and states depend on 0x197 |
